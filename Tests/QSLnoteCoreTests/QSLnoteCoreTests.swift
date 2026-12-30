@@ -1,0 +1,1460 @@
+import Foundation
+import CoreGraphics
+import PDFKit
+import AppKit
+import SQLite3
+import Testing
+@testable import QSLnoteCore
+
+@Suite("QSLnoteCore Tests")
+struct QSLnoteCoreTests {
+
+    @Test("Frequency to band detection and mode defaults")
+    func radioHelpers() {
+        #expect(RadioHelpers.band(forFrequencyMHz: 7.125) == "40m")
+        #expect(RadioHelpers.band(forFrequencyMHz: 14.074) == "20m")
+        #expect(RadioHelpers.band(forFrequencyMHz: 50.313) == "6m")
+        #expect(RadioHelpers.band(forFrequencyMHz: 145.0) == "2m")
+        #expect(RadioHelpers.band(forFrequencyMHz: 433.0) == "70cm")
+        #expect(RadioHelpers.defaultRST(forMode: "SSB") == "59")
+        #expect(RadioHelpers.defaultRST(forMode: "CW") == "599")
+        #expect(RadioHelpers.defaultRST(forMode: "FT8") == "-10")
+        #expect(RadioHelpers.baseCallsign("JA1*YZ/1") == "JA1*YZ")
+        #expect(RadioHelpers.baseCallsign("J1/K6*BC/P") == "K6*BC")
+    }
+
+    @Test("ADIF export and parse round-trip with Japanese UTF-8, FT4 submode, and unknown tags")
+    func adifRoundTripUTF8() {
+        let qsoDate = RadioHelpers.parseADIFDateUTC("20261115", timeStr: "053015")!
+        let sentDate = RadioHelpers.parseADIFDateUTC("20261116")!
+        let original = QSORecord(
+            callsign: "JH1*BC",
+            qsoDateTime: qsoDate,
+            frequencyMHz: 18.104,
+            band: "17m",
+            mode: "FT4",
+            submode: "FT4",
+            rstSent: "+03",
+            rstRcvd: "-05",
+            txPowerWatts: 50,
+            operatorName: "太郎",
+            qth: "東京都世田谷区",
+            gridSquare: "PM95tq",
+            jccJcg: "JCC 100112",
+            remarks: "移動運用テスト FB QSO!",
+            sourceApp: "iPhone PoLo",
+            paperQslSent: true,
+            paperQslSentDate: sentDate,
+            paperQslRcvd: false,
+            paperQslMethod: .bureau,
+            eqslSent: true,
+            eqslSentDate: sentDate,
+            lotwRcvd: true,
+            lotwRcvdDate: sentDate,
+            extraAdifFields: ["SOTA_REF": "JA/TK-001", "MY_SOTA_REF": "JA/KN-005", "APP_CUSTOM_FOO": "BAR123"]
+        )
+
+        let adif = ADIFExporter.export(qsos: [original], profile: .standardFull)
+        #expect(adif.contains("<MODE:4>MFSK"))
+        #expect(adif.contains("<SUBMODE:3>FT4"))
+        #expect(adif.contains("<SOTA_REF:9>JA/TK-001"))
+        #expect(adif.contains("<APP_CUSTOM_FOO:6>BAR123"))
+
+        let parsed = ADIFParser.parse(string: adif)
+        #expect(parsed.records.count == 1)
+        let rec = parsed.records[0]
+        #expect(rec.callsign == "JH1*BC")
+        #expect(rec.band == "17m")
+        #expect(rec.mode == "MFSK")
+        #expect(rec.submode == "FT4")
+        #expect(rec.canonicalMode == "FT4")
+        #expect(rec.operatorName == "太郎")
+        #expect(rec.qth == "東京都世田谷区")
+        #expect(rec.jccJcg == "JCC 100112")
+        #expect(rec.remarks == "移動運用テスト FB QSO!")
+        #expect(rec.paperQslSent == true)
+        #expect(rec.paperQslRcvd == false)
+        #expect(rec.eqslSent == true)
+        #expect(rec.lotwRcvd == true)
+        #expect(rec.sotaRef == "JA/TK-001")
+        #expect(rec.mySotaRef == "JA/KN-005")
+        #expect(rec.extraAdifFields["APP_CUSTOM_FOO"] == "BAR123")
+    }
+
+    @Test("ADIF parser supports Shift-JIS fallback and frequency-based band inference")
+    func adifShiftJISAndBandInference() {
+        let raw = "<CALL:6>JA2*YZ <QSO_DATE:8>20261201 <TIME_ON:4>1234 <FREQ:5>7.150 <MODE:3>LSB <QTH:8>名古屋市 <EOR>\n"
+        // Build with exact byte count for Shift-JIS (4 kanji * 2 bytes = 8 bytes)
+        let data = raw.data(using: .shiftJIS)!
+        let parsed = ADIFParser.parse(data: data)
+        #expect(parsed.encodingUsed == "Shift-JIS")
+        #expect(parsed.records.count == 1)
+        #expect(parsed.records[0].band == "40m")
+        #expect(parsed.records[0].qth == "名古屋市")
+        #expect(parsed.records[0].canonicalMode == "SSB")
+    }
+
+    @Test("iPhone log import merger detects duplicates within tolerance and fills blanks monotonically")
+    func importMerger() {
+        let baseTime = RadioHelpers.parseADIFDateUTC("20261201", timeStr: "020000")!
+        let existing = [
+            QSORecord(
+                callsign: "JA1TEST",
+                qsoDateTime: baseTime,
+                frequencyMHz: 7.100,
+                band: "40m",
+                mode: "SSB",
+                rstSent: "59",
+                rstRcvd: "59",
+                operatorName: "",
+                qth: "",
+                paperQslSent: false,
+                eqslSent: true
+            )
+        ]
+
+        let incoming = [
+            // Duplicate shifted by +4 minutes, adds name, QTH, and promotes paperQslRcvd
+            QSORecord(
+                callsign: "JA1TEST",
+                qsoDateTime: baseTime.addingTimeInterval(4 * 60),
+                band: "40m",
+                mode: "LSB",
+                operatorName: "Hanako",
+                qth: "横浜市",
+                paperQslSent: false,
+                paperQslRcvd: true,
+                eqslSent: false // must NOT downgrade existing true -> false!
+            ),
+            // New QSO
+            QSORecord(
+                callsign: "JF3*EW",
+                qsoDateTime: baseTime.addingTimeInterval(3600),
+                band: "20m",
+                mode: "FT8"
+            )
+        ]
+
+        let plan = QSOImportMerger.analyze(
+            existing: existing,
+            incoming: incoming,
+            options: MergeOptions(timeToleranceMinutes: 10, duplicatePolicy: .fillBlanks)
+        )
+        #expect(plan.newRecords.count == 1)
+        #expect(plan.newRecords[0].callsign == "JF3*EW")
+        #expect(plan.enrichedPairs.count == 1)
+        let merged = plan.enrichedPairs[0].merged
+        #expect(merged.id == existing[0].id)
+        #expect(merged.operatorName == "Hanako")
+        #expect(merged.qth == "横浜市")
+        #expect(merged.paperQslRcvd == true)
+        #expect(merged.eqslSent == true) // preserved!
+
+        // Test skip policy
+        let skipPlan = QSOImportMerger.analyze(
+            existing: existing,
+            incoming: incoming,
+            options: MergeOptions(timeToleranceMinutes: 10, duplicatePolicy: .skip)
+        )
+        let skipApplied = QSOImportMerger.apply(plan: skipPlan, policy: .skip)
+        #expect(skipApplied.count == 1)
+        #expect(skipApplied[0].callsign == "JF3*EW")
+    }
+
+    @Test("Electronic QSL issuance export and incoming confirmation matching")
+    func electronicQSLFlow() {
+        let t1 = RadioHelpers.parseADIFDateUTC("20261120", timeStr: "090000")!
+        let t2 = RadioHelpers.parseADIFDateUTC("20261121", timeStr: "100000")!
+        let q1 = QSORecord(callsign: "JR1*AA", qsoDateTime: t1, band: "40m", mode: "FT8", eqslSent: false, eqslRcvd: false)
+        let q2 = QSORecord(callsign: "JA8*BB", qsoDateTime: t2, band: "20m", mode: "CW", eqslSent: true, eqslRcvd: true)
+
+        let unissued = ElectronicQSLService.unissuedQSOs(from: [q1, q2], service: .eqsl)
+        #expect(unissued.count == 1)
+        #expect(unissued[0].callsign == "JR1*AA")
+
+        let bundle = ElectronicQSLService.prepareIssuanceExport(qsos: unissued, service: .eqsl, station: StationProfile(myCallsign: "JA1*YZ"))
+        #expect(bundle.updatedQSOs[0].eqslSent == true)
+        #expect(bundle.adifContent.contains("JR1*AA"))
+
+        let incomingADIF = """
+        <EOH>
+        <CALL:6>JR1*AA <QSO_DATE:8>20261120 <TIME_ON:6>090500 <BAND:3>40m <MODE:3>FT8 <EQSL_QSL_RCVD:1>Y <EQSL_QSLRDATE:8>20261122 <EOR>
+        <CALL:6>JA8*BB <QSO_DATE:8>20261121 <TIME_ON:6>100000 <BAND:3>20m <MODE:2>CW <EQSL_QSL_RCVD:1>Y <EOR>
+        <CALL:6>UNKNOWN <QSO_DATE:8>20261122 <TIME_ON:6>010000 <BAND:3>15m <MODE:3>SSB <EOR>
+        """
+        let analysis = ElectronicQSLService.analyzeIncomingConfirmation(
+            existing: bundle.updatedQSOs + [q2],
+            incomingADIF: incomingADIF,
+            service: .eqsl,
+            timeToleranceMinutes: 15
+        )
+        #expect(analysis.newlyConfirmed.count == 1)
+        #expect(analysis.newlyConfirmed[0].existing.callsign == "JR1*AA")
+        #expect(analysis.alreadyConfirmed.count == 1)
+        #expect(analysis.unmatchedIncoming.count == 1)
+
+        let confirmed = ElectronicQSLService.applyConfirmations(matches: analysis.newlyConfirmed, service: .eqsl)
+        #expect(confirmed[0].eqslRcvd == true)
+    }
+
+    @Test("SQLite CRUD, templates initialization, and station profile persistence")
+    func sqlitePersistence() throws {
+        let db = try SQLiteDatabase(path: ":memory:")
+        let builtIns = try db.fetchTemplates()
+        #expect(builtIns.count == 3)
+
+        var profile = StationProfile(myCallsign: "JS1TEST", myQth: "渋谷区")
+        try db.saveStationProfile(profile)
+        let loadedProfile = try db.loadStationProfile()
+        #expect(loadedProfile.myCallsign == "JS1TEST")
+        #expect(loadedProfile.myQth == "渋谷区")
+
+        var q = QSORecord(callsign: "JK1*QL", band: "40m", mode: "SSB", qth: "新宿区")
+        try db.upsertQSO(q)
+        #expect(try db.fetchAllQSOs().count == 1)
+
+        q.paperQslSent = true
+        q.paperQslSentDate = Date()
+        try db.upsertQSO(q)
+        let after = try db.fetchAllQSOs()
+        #expect(after.count == 1)
+        #expect(after[0].paperQslSent == true)
+
+        try db.deleteQSOs(ids: [q.id])
+        #expect(try db.fetchAllQSOs().isEmpty)
+        profile.myCallsign = "UPDATED"
+    }
+
+    @Test("QSLCardRenderer generates exact physical-dimension PDFs for postcard, JARL, and A4 4-up")
+    func qslCardPDFDimensions() {
+        let station = StationProfile(myCallsign: "JA1*YZ", myQth: "東京都渋谷区", myJccJcg: "JCC 100113", myGridSquare: "PM95tq")
+        let qsos = SampleData.sampleQSOs(station: station)
+        for sample in qsos {
+            let chars = Array(sample.callsign)
+            #expect(chars.count >= 4 && chars[3] == "*")
+        }
+        let pages = QSLCardPrintPage.buildPages(from: qsos, groupByCallsign: false)
+        let ptPerMm = 72.0 / 25.4
+
+        // 1. JARL 90 x 140 mm landscape
+        let jarlPDF = QSLCardRenderer.renderPDFData(pages: pages, template: .jarlStandard, station: station, layoutMode: .singleCard)
+        let jarlDoc = PDFDocument(data: jarlPDF)!
+        #expect(jarlDoc.pageCount == pages.count)
+        let jarlBox = jarlDoc.page(at: 0)!.bounds(for: .mediaBox)
+        #expect(abs(jarlBox.width - 140.0 * ptPerMm) < 0.5)
+        #expect(abs(jarlBox.height - 90.0 * ptPerMm) < 0.5)
+
+        // 2. Postcard 100 x 148 mm landscape
+        let postPDF = QSLCardRenderer.renderPDFData(pages: pages, template: .postcardPhoto, station: station, layoutMode: .singleCard)
+        let postDoc = PDFDocument(data: postPDF)!
+        #expect(postDoc.pageCount == pages.count)
+        let postBox = postDoc.page(at: 0)!.bounds(for: .mediaBox)
+        #expect(abs(postBox.width - 148.0 * ptPerMm) < 0.5)
+        #expect(abs(postBox.height - 100.0 * ptPerMm) < 0.5)
+
+        // 3. A4 4-up (4 QSOs fit on 1 A4 sheet)
+        let a4PDF = QSLCardRenderer.renderPDFData(pages: pages, template: .jarlStandard, station: station, layoutMode: .a4FourUp)
+        let a4Doc = PDFDocument(data: a4PDF)!
+        #expect(a4Doc.pageCount == 1)
+        let a4Box = a4Doc.page(at: 0)!.bounds(for: .mediaBox)
+        #expect(abs(a4Box.width - 210.0 * ptPerMm) < 0.5)
+        #expect(abs(a4Box.height - 297.0 * ptPerMm) < 0.5)
+    }
+
+    @Test("QSLCardRenderer preview image exports properly and background image is not vertically inverted")
+    func qslCardImageOrientation() throws {
+        // Create a synthetic asymmetric background image: top half solid RED, bottom half solid BLUE
+        let w = 200, h = 100
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let bgCtx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        // Standard unflipped CGContext: y=0 is bottom, y=h is top
+        bgCtx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)) // BLUE at bottom
+        bgCtx.fill(CGRect(x: 0, y: 0, width: w, height: h / 2))
+        bgCtx.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)) // RED at top
+        bgCtx.fill(CGRect(x: 0, y: h / 2, width: w, height: h / 2))
+        let bgImage = bgCtx.makeImage()!
+
+        let blankTpl = QSLCardTemplate(name: "OrientTest", cardSize: .jarl, orientation: .landscape, elements: [])
+        let rendered = QSLCardRenderer.renderPreviewImage(template: blankTpl, qsos: [], station: StationProfile(), dpi: 72, backgroundImage: bgImage)!
+
+        // Sample top pixel & bottom pixel via bitmap rep
+        let rep = NSBitmapImageRep(cgImage: rendered)
+        let topColor = rep.colorAt(x: rep.pixelsWide / 2, y: 5)!.usingColorSpace(.sRGB)!
+        let botColor = rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh - 5)!.usingColorSpace(.sRGB)!
+
+        // Top must be RED, bottom must be BLUE
+        #expect(topColor.redComponent > 0.8 && topColor.blueComponent < 0.2)
+        #expect(botColor.blueComponent > 0.8 && botColor.redComponent < 0.2)
+    }
+
+    @Test("Render built-in templates to PNGs for visual verification")
+    func renderSampleTemplatePNGs() throws {
+        let station = StationProfile(
+            myCallsign: "JA1*YZ",
+            operatorName: "Taro",
+            myQth: "東京都渋谷区",
+            myJccJcg: "JCC 100113",
+            myGridSquare: "PM95tq",
+            defaultRig: "IC-7300",
+            defaultAntenna: "7MHz DP",
+            defaultPowerWatts: 50,
+            defaultQslMessage: "TNX FB QSO! VY 73 DE JA1*YZ"
+        )
+        let qsos = SampleData.sampleQSOs(station: station)
+        let outDir: URL
+        if let envDir = ProcessInfo.processInfo.environment["QSLNOTE_TEST_PNG_DIR"], !envDir.isEmpty {
+            outDir = URL(fileURLWithPath: envDir, isDirectory: true)
+        } else {
+            outDir = FileManager.default.temporaryDirectory.appendingPathComponent("QSLnoteTestPNGs", isDirectory: true)
+        }
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        // Synthetic landscape gradient background for postcard photo card
+        let bw = 600, bh = 400
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let bgCtx = CGContext(data: nil, width: bw, height: bh, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let grad = CGGradient(
+            colorsSpace: cs,
+            colors: [
+                CGColor(srgbRed: 0.96, green: 0.62, blue: 0.22, alpha: 1),
+                CGColor(srgbRed: 0.12, green: 0.38, blue: 0.72, alpha: 1)
+            ] as CFArray,
+            locations: [0, 1]
+        )!
+        bgCtx.drawLinearGradient(grad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: CGFloat(bh)), options: [])
+        let photoImg = bgCtx.makeImage()!
+
+        var jarlPortrait = QSLCardTemplate.jarlStandard
+        jarlPortrait.applyOrientation(.portrait)
+        var photoPortrait = QSLCardTemplate.postcardPhoto
+        photoPortrait.applyOrientation(.portrait)
+        var dataPortrait = QSLCardTemplate.postcardDataOnly
+        dataPortrait.applyOrientation(.portrait)
+
+        // High-contrast multi-tone synthetic photo (bright sky + dark mountain + bright horizon) for readability preset verification
+        let pCtx = CGContext(data: nil, width: bw, height: bh, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let skyGrad = CGGradient(
+            colorsSpace: cs,
+            colors: [
+                CGColor(srgbRed: 0.98, green: 0.92, blue: 0.78, alpha: 1),
+                CGColor(srgbRed: 0.14, green: 0.42, blue: 0.82, alpha: 1)
+            ] as CFArray,
+            locations: [0, 1]
+        )!
+        pCtx.drawLinearGradient(skyGrad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: CGFloat(bh)), options: [])
+        pCtx.setFillColor(CGColor(srgbRed: 0.12, green: 0.18, blue: 0.24, alpha: 1))
+        pCtx.beginPath()
+        pCtx.move(to: CGPoint(x: 0, y: 0))
+        pCtx.addLine(to: CGPoint(x: 0, y: 210))
+        pCtx.addLine(to: CGPoint(x: 180, y: 310))
+        pCtx.addLine(to: CGPoint(x: 340, y: 170))
+        pCtx.addLine(to: CGPoint(x: 490, y: 290))
+        pCtx.addLine(to: CGPoint(x: bw, y: 190))
+        pCtx.addLine(to: CGPoint(x: bw, y: 0))
+        pCtx.closePath()
+        pCtx.fillPath()
+        pCtx.setFillColor(CGColor(srgbRed: 0.95, green: 0.97, blue: 1.0, alpha: 0.9))
+        pCtx.fill(CGRect(x: 0, y: 110, width: bw, height: 32))
+        let contrastPhoto = pCtx.makeImage()!
+
+        var presetDataWhite = QSLCardTemplate.postcardPhoto
+        presetDataWhite.applyPhotoReadabilityPreset(.dataBoxesWhite)
+        var presetWhiteOutline = QSLCardTemplate.postcardPhoto
+        presetWhiteOutline.applyPhotoReadabilityPreset(.whiteOutlineText)
+        var presetWhiteFrame = QSLCardTemplate.postcardPhoto
+        presetWhiteFrame.applyPhotoReadabilityPreset(.whiteFrameCard)
+
+        let targets: [(String, QSLCardTemplate, [QSORecord], CGImage?)] = [
+            ("jarl_standard.png", .jarlStandard, Array(qsos.prefix(2)), nil),
+            ("postcard_photo.png", .postcardPhoto, Array(qsos.prefix(1)), photoImg),
+            ("postcard_data_only.png", .postcardDataOnly, Array(qsos.prefix(3)), nil),
+            ("jarl_standard_portrait.png", jarlPortrait, Array(qsos.prefix(2)), nil),
+            ("postcard_photo_portrait.png", photoPortrait, Array(qsos.prefix(1)), photoImg),
+            ("postcard_data_only_portrait.png", dataPortrait, Array(qsos.prefix(3)), nil),
+            ("photo_preset_data_white.png", presetDataWhite, Array(qsos.prefix(1)), contrastPhoto),
+            ("photo_preset_white_outline.png", presetWhiteOutline, Array(qsos.prefix(1)), contrastPhoto),
+            ("photo_preset_white_frame.png", presetWhiteFrame, Array(qsos.prefix(1)), contrastPhoto)
+        ]
+
+        for (filename, tpl, sample, bg) in targets {
+            let img = QSLCardRenderer.renderPreviewImage(template: tpl, qsos: sample, station: station, dpi: 200, backgroundImage: bg)
+            #expect(img != nil)
+            if let img {
+                let rep = NSBitmapImageRep(cgImage: img)
+                let png = rep.representation(using: .png, properties: [:])
+                #expect(png != nil)
+                try png?.write(to: outDir.appendingPathComponent(filename))
+            }
+        }
+    }
+
+    @Test("POTA, SOTA, QSLMSG, MY_CNTY, RIG separation, and contest ID round-trip via ADIF")
+    func extendedFieldsADIFRoundTrip() {
+        let qsoDate = RadioHelpers.parseADIFDateUTC("20261230", timeStr: "001500")!
+        let original = QSORecord(
+            callsign: "JJ1POTA",
+            qsoDateTime: qsoDate,
+            frequencyMHz: 7.032,
+            band: "40m",
+            mode: "CW",
+            rstSent: "599",
+            rstRcvd: "579",
+            myRig: "IC-705",
+            myAntenna: "EFHW",
+            myQth: "山梨県富士吉田市",
+            myJccJcg: "JCC 1702",
+            myGridSquare: "PM95jl",
+            myCallsign: "JA1*YZ/1",
+            myPotaRef: "JP-0012",
+            theirPotaRef: "JP-1234",
+            theirRig: "KX2",
+            sotaRef: "JA/YN-001",
+            mySotaRef: "JA/YN-002",
+            contestId: "ALL JA",
+            qslMessage: "TNX P2P QSO! 73"
+        )
+
+        let adif = ADIFExporter.export(qsos: [original], profile: .standardFull)
+        #expect(adif.contains("<POTA_REF:7>JP-1234"))
+        #expect(adif.contains("<MY_POTA_REF:7>JP-0012"))
+        #expect(adif.contains("<QSLMSG:15>TNX P2P QSO! 73"))
+        #expect(adif.contains("<RIG:3>KX2"))
+        #expect(adif.contains("<MY_RIG:6>IC-705"))
+        #expect(adif.contains("<CONTEST_ID:6>ALL JA"))
+
+        let parsed = ADIFParser.parse(string: adif)
+        #expect(parsed.records.count == 1)
+        let r = parsed.records[0]
+        #expect(r.theirPotaRef == "JP-1234")
+        #expect(r.myPotaRef == "JP-0012")
+        #expect(r.theirRig == "KX2")
+        #expect(r.myRig == "IC-705")
+        #expect(r.myJccJcg == "JCC 1702")
+        #expect(r.sotaRef == "JA/YN-001")
+        #expect(r.mySotaRef == "JA/YN-002")
+        #expect(r.contestId == "ALL JA")
+        #expect(r.qslMessage == "TNX P2P QSO! 73")
+    }
+
+    @Test("Backward-compatible decoding for legacy QSORecord and StationProfile JSON")
+    func backwardCompatibleDecoding() throws {
+        let legacyQSOJSON = """
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "callsign": "JA1*LD",
+          "qsoDateTime": "2026-12-01T00:00:00Z",
+          "band": "40m",
+          "mode": "SSB"
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decodedQSO = try decoder.decode(QSORecord.self, from: legacyQSOJSON)
+        #expect(decodedQSO.callsign == "JA1*LD")
+        #expect(decodedQSO.myPotaRef == "")
+        #expect(decodedQSO.theirPotaRef == "")
+        #expect(decodedQSO.qslMessage == "")
+        #expect(decodedQSO.myJccJcg == "")
+
+        let legacyProfileJSON = """
+        { "myCallsign": "JA1*LD" }
+        """.data(using: .utf8)!
+        let decodedProfile = try decoder.decode(StationProfile.self, from: legacyProfileJSON)
+        #expect(decodedProfile.myCallsign == "JA1*LD")
+        #expect(decodedProfile.defaultPotaRef == "")
+    }
+
+    @Test("QSLCardRenderer prioritizes per-QSO qslMessage over station defaultQslMessage")
+    func qslMessagePriorityInCard() {
+        let tpl = QSLCardTemplate(
+            name: "MsgTest",
+            cardSize: .jarl,
+            orientation: .landscape,
+            elements: [
+                QSLCardElement(kind: .singleField(.qslMessage), xMm: 10, yMm: 40, widthMm: 120, heightMm: 15, fontSizePt: 14, textColorHex: "#FF0000")
+            ]
+        )
+        let station = StationProfile(defaultQslMessage: "")
+        let qso = QSORecord(callsign: "JA1*SG", qslMessage: "PER QSO MESSAGE 73")
+        let imgWithMsg = QSLCardRenderer.renderPreviewImage(template: tpl, qsos: [qso], station: station, dpi: 72)!
+        let imgEmpty = QSLCardRenderer.renderPreviewImage(template: tpl, qsos: [QSORecord(callsign: "JA1*SG")], station: station, dpi: 72)!
+
+        func redPixelCount(_ img: CGImage) -> Int {
+            let rep = NSBitmapImageRep(cgImage: img)
+            var count = 0
+            for y in 0..<rep.pixelsHigh {
+                for x in 0..<rep.pixelsWide {
+                    if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       c.redComponent > 0.7 && c.greenComponent < 0.4 {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+
+        #expect(redPixelCount(imgEmpty) == 0)
+        #expect(redPixelCount(imgWithMsg) > 100)
+    }
+
+    @Test("JCC/JCG auto-detection and normalization from digits, prefixes, and free text")
+    func jccJcgNormalization() {
+        #expect(RadioHelpers.normalizeJCCJCG("1101") == "JCC 1101")
+        #expect(RadioHelpers.normalizeJCCJCG("100113") == "JCC 100113")
+        #expect(RadioHelpers.normalizeJCCJCG("10002") == "JCG 10002")
+        #expect(RadioHelpers.normalizeJCCJCG("10002a") == "JCG 10002A")
+        #expect(RadioHelpers.normalizeJCCJCG("jcc1101") == "JCC 1101")
+        #expect(RadioHelpers.normalizeJCCJCG("JCG  10002B") == "JCG 10002B")
+        #expect(RadioHelpers.normalizeJCCJCG("c1101") == "JCC 1101")
+        #expect(RadioHelpers.normalizeJCCJCG("g10002") == "JCG 10002")
+        #expect(RadioHelpers.normalizeJCCJCG("Los Angeles") == "Los Angeles")
+        #expect(RadioHelpers.normalizeJCCJCG("") == "")
+
+        #expect(RadioHelpers.detectJCCJCGKind("1101") == "JCC")
+        #expect(RadioHelpers.detectJCCJCGKind("100113") == "JCC")
+        #expect(RadioHelpers.detectJCCJCGKind("10002") == "JCG")
+        #expect(RadioHelpers.detectJCCJCGKind("10002A") == "JCG")
+        #expect(RadioHelpers.detectJCCJCGKind("Los Angeles") == nil)
+    }
+
+    @Test("FT8/digital RST normalization, band+mode default frequencies, and tuning steps")
+    func ft8RstAndFrequencySteps() {
+        #expect(RadioHelpers.isDigitalSNRMode("FT8") == true)
+        #expect(RadioHelpers.isDigitalSNRMode("ft4") == true)
+        #expect(RadioHelpers.isDigitalSNRMode("SSB") == false)
+
+        #expect(RadioHelpers.normalizeRST("-1", forMode: "FT8") == "-01")
+        #expect(RadioHelpers.normalizeRST("-01", forMode: "FT8") == "-01")
+        #expect(RadioHelpers.normalizeRST("-12", forMode: "FT8") == "-12")
+        #expect(RadioHelpers.normalizeRST("+5", forMode: "FT8") == "+05")
+        #expect(RadioHelpers.normalizeRST("+15", forMode: "FT8") == "+15")
+        #expect(RadioHelpers.normalizeRST("5", forMode: "FT8") == "+05")
+        #expect(RadioHelpers.normalizeRST("15", forMode: "FT8") == "+15")
+        #expect(RadioHelpers.normalizeRST("0", forMode: "FT8") == "+00")
+        #expect(RadioHelpers.normalizeRST("+0", forMode: "FT8") == "+00")
+        #expect(RadioHelpers.normalizeRST("59", forMode: "SSB") == "59")
+
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "40m", mode: "SSB") == 0.001)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "20m", mode: "FT8") == 0.001)
+        #expect(Array(RadioHelpers.commonModes.prefix(6)) == ["FM", "AM", "DV", "C4FM", "SSB", "CW"])
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "2m", mode: "SSB") == 0.001)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "2m", mode: "FM") == 0.020)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "2m", mode: "DV") == 0.020)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "70cm", mode: "FM") == 0.020)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "70cm", mode: "SSB") == 0.020)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "70cm", mode: "CW") == 0.001)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "70cm", mode: "FT8") == 0.001)
+        #expect(RadioHelpers.frequencyStepMHz(forBand: "6m", mode: "FM") == 0.020)
+
+        #expect(RadioHelpers.bands.first(where: { $0.name == "40m" })?.menuLabel == "40m (7MHz)")
+        #expect(RadioHelpers.bands.first(where: { $0.name == "2m" })?.menuLabel == "2m (144MHz)")
+        #expect(RadioHelpers.bands.first(where: { $0.name == "70cm" })?.menuLabel == "70cm (430MHz)")
+
+        #expect(RadioHelpers.formattedStepLabel(forBand: "40m", mode: "SSB") == "±1kHz")
+        #expect(RadioHelpers.formattedStepLabel(forBand: "2m", mode: "FM") == "±20kHz")
+
+        let ssbUp = RadioHelpers.steppedFrequency(from: 7.100, band: "40m", mode: "SSB", deltaSteps: 1)
+        #expect(abs(ssbUp - 7.101) < 0.0001)
+        let fmUp = RadioHelpers.steppedFrequency(from: 145.000, band: "2m", mode: "FM", deltaSteps: 1)
+        #expect(abs(fmUp - 145.020) < 0.0001)
+        let fmDown = RadioHelpers.steppedFrequency(from: 433.000, band: "70cm", mode: "FM", deltaSteps: -1)
+        #expect(abs(fmDown - 432.980) < 0.0001)
+
+        #expect(RadioHelpers.defaultFrequency(forBand: "40m", mode: "FT8") == 7.074)
+        #expect(RadioHelpers.defaultFrequency(forBand: "20m", mode: "FT8") == 14.074)
+        #expect(RadioHelpers.defaultFrequency(forBand: "2m", mode: "FM") == 145.000)
+        #expect(RadioHelpers.defaultFrequency(forBand: "70cm", mode: "FM") == 433.000)
+    }
+
+    @Test("Japan band edge frequencies and operator license restriction notes")
+    func japanBandEdgeInfo() {
+        let b40 = RadioHelpers.japanBandInfo(forBand: "40m")
+        #expect(b40?.edgeLabel == "7.000 - 7.200 MHz")
+        #expect(b40?.licenseNote == nil)
+
+        let b20 = RadioHelpers.japanBandInfo(forBand: "20m")
+        #expect(b20?.edgeLabel == "14.000 - 14.350 MHz")
+        #expect(b20?.licenseNote == "3・4アマ不可")
+
+        let b17 = RadioHelpers.japanBandInfo(forBand: "17m")
+        #expect(b17?.licenseNote == "4アマ不可")
+
+        let b30 = RadioHelpers.japanBandInfo(forBand: "30m")
+        #expect(b30?.licenseNote == "4アマ不可・電話不可")
+
+        let b2190 = RadioHelpers.japanBandInfo(forBand: "2190m")
+        #expect(b2190?.licenseNote == "1アマのみ")
+
+        let b80Low = RadioHelpers.japanBandInfo(forBand: "80m", frequencyMHz: 3.550)
+        #expect(b80Low?.edgeLabel == "3.500 - 3.687 MHz")
+        #expect(b80Low?.licenseNote == nil)
+
+        let b80High = RadioHelpers.japanBandInfo(forBand: "80m", frequencyMHz: 3.795)
+        #expect(b80High?.edgeLabel == "3.702 - 3.805 MHz")
+        #expect(b80High?.licenseNote == "3・4アマ不可")
+
+        let b2m = RadioHelpers.japanBandInfo(forBand: "2m")
+        #expect(b2m?.edgeLabel == "144.000 - 146.000 MHz")
+        #expect(b2m?.licenseNote == nil)
+    }
+
+    @Test("DX, zones, IOTA, STATE, contest serials, and satellite round-trip via ADIF and backward-compatible JSON")
+    func dxContestFieldsRoundTrip() throws {
+        let qsoDate = RadioHelpers.parseADIFDateUTC("20261230", timeStr: "004000")!
+        let original = QSORecord(
+            callsign: "W6TEST",
+            qsoDateTime: qsoDate,
+            frequencyMHz: 14.200,
+            band: "20m",
+            mode: "SSB",
+            contestId: "CQ-WW-SSB",
+            stxString: "25",
+            srxString: "03",
+            dxcc: "291",
+            country: "UNITED STATES",
+            continent: "na",
+            ituZone: "6",
+            cqZone: "3",
+            iota: "na-066",
+            state: "ca",
+            satName: "rs-44"
+        )
+
+        let adif = ADIFExporter.export(qsos: [original], profile: .standardFull)
+        #expect(adif.contains("<CONTEST_ID:9>CQ-WW-SSB"))
+        #expect(adif.contains("<DXCC:3>291"))
+        #expect(adif.contains("<CONT:2>NA"))
+        #expect(adif.contains("<ITUZ:1>6"))
+        #expect(adif.contains("<CQZ:1>3"))
+        #expect(adif.contains("<IOTA:6>NA-066"))
+        #expect(adif.contains("<STATE:2>CA"))
+        #expect(adif.contains("<STX_STRING:2>25"))
+        #expect(adif.contains("<SRX_STRING:2>03"))
+        #expect(adif.contains("<SAT_NAME:5>RS-44"))
+
+        let parsed = ADIFParser.parse(string: adif)
+        #expect(parsed.records.count == 1)
+        let r = parsed.records[0]
+        #expect(r.contestId == "CQ-WW-SSB")
+        #expect(r.stxString == "25")
+        #expect(r.srxString == "03")
+        #expect(r.dxcc == "291")
+        #expect(r.country == "UNITED STATES")
+        #expect(r.continent == "NA")
+        #expect(r.ituZone == "6")
+        #expect(r.cqZone == "3")
+        #expect(r.iota == "NA-066")
+        #expect(r.state == "CA")
+        #expect(r.satName == "RS-44")
+
+        // Backward-compatible decoding without any new DX/contest fields
+        let legacyJSON = """
+        {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "callsign": "JA1*EG",
+          "qsoDateTime": "2026-12-01T00:00:00Z",
+          "band": "40m",
+          "mode": "SSB"
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(QSORecord.self, from: legacyJSON)
+        #expect(decoded.dxcc == "")
+        #expect(decoded.continent == "")
+        #expect(decoded.iota == "")
+        #expect(decoded.satName == "")
+    }
+
+    @Test("QSL 3-state status (none/queued/sent) round-trips via ADIF Q/Y/N, merges monotonically, and decodes legacy JSON")
+    func qslThreeStateStatus() throws {
+        let t = RadioHelpers.parseADIFDateUTC("20261230", timeStr: "005000")!
+        var rec = QSORecord(
+            callsign: "JK1*SL",
+            qsoDateTime: t,
+            band: "40m",
+            mode: "FT8",
+            paperQslQueued: true,
+            paperQslMethod: .bureau,
+            eqslQueued: true,
+            lotwSent: true,
+            lotwSentDate: t,
+            customEqslQueued: false
+        )
+        #expect(rec.paperQslStatus == .queued)
+        #expect(rec.eqslStatus == .queued)
+        #expect(rec.lotwStatus == .sent)
+        #expect(rec.customEqslStatus == .none)
+        #expect(PaperQSLMethod.none.displayName == "ノーカード")
+
+        let adif = ADIFExporter.export(qsos: [rec], profile: .standardFull)
+        #expect(adif.contains("<QSL_SENT:1>Q"))
+        #expect(adif.contains("<EQSL_QSL_SENT:1>Q"))
+        #expect(adif.contains("<LOTW_QSL_SENT:1>Y"))
+        #expect(adif.contains("<APP_QSLNOTE_ELQSL_SENT:1>N"))
+
+        let parsed = ADIFParser.parse(string: adif)
+        #expect(parsed.records.count == 1)
+        let p = parsed.records[0]
+        #expect(p.paperQslStatus == .queued)
+        #expect(p.eqslStatus == .queued)
+        #expect(p.lotwStatus == .sent)
+        #expect(p.customEqslStatus == .none)
+
+        // Monotonic merge: none < queued < sent
+        let existing = QSORecord(callsign: "JM1*RG", qsoDateTime: t, band: "40m", mode: "SSB", paperQslQueued: false, eqslQueued: true, lotwSent: true)
+        let incoming = QSORecord(callsign: "JM1*RG", qsoDateTime: t, band: "40m", mode: "SSB", paperQslQueued: true, eqslSent: true, lotwQueued: true)
+        let plan = QSOImportMerger.analyze(existing: [existing], incoming: [incoming], options: MergeOptions(duplicatePolicy: .fillBlanks))
+        #expect(plan.enrichedPairs.count == 1)
+        let merged = plan.enrichedPairs[0].merged
+        #expect(merged.paperQslStatus == .queued)
+        #expect(merged.eqslStatus == .sent)
+        #expect(merged.lotwStatus == .sent) // must NOT downgrade sent -> queued!
+
+        // ElectronicQSLService queued extraction -> sent transition
+        let queuedList = ElectronicQSLService.queuedQSOs(from: [rec], service: .eqsl)
+        #expect(queuedList.count == 1)
+        let bundle = ElectronicQSLService.prepareIssuanceExport(qsos: queuedList, service: .eqsl, station: StationProfile())
+        #expect(bundle.updatedQSOs[0].eqslStatus == .sent)
+        #expect(bundle.updatedQSOs[0].eqslQueued == false)
+
+        // Mutual exclusivity on setter
+        rec.paperQslStatus = .sent
+        #expect(rec.paperQslSent == true && rec.paperQslQueued == false)
+        rec.paperQslStatus = .queued
+        #expect(rec.paperQslSent == false && rec.paperQslQueued == true)
+        rec.paperQslStatus = .none
+        #expect(rec.paperQslSent == false && rec.paperQslQueued == false)
+
+        // Legacy StationProfile JSON defaults
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let oldProfile = try decoder.decode(StationProfile.self, from: #"{"myCallsign":"JA1*LD"}"#.data(using: .utf8)!)
+        #expect(oldProfile.defaultPaperQslStatus == .queued)
+        #expect(oldProfile.defaultPaperQslRcvdStatus == .pending)
+        #expect(oldProfile.defaultEqslStatus == .queued)
+        #expect(oldProfile.defaultEqslRcvdStatus == .pending)
+        #expect(oldProfile.defaultLotwStatus == .queued)
+        #expect(oldProfile.defaultLotwRcvdStatus == .pending)
+        #expect(oldProfile.defaultCustomEqslStatus == .none)
+        #expect(oldProfile.defaultCustomEqslRcvdStatus == .none)
+    }
+
+    @Test("QSL receive 3-state status (none/pending/received) round-trips via ADIF N/R/Y and merges monotonically")
+    func qslReceiveThreeStateStatus() {
+        let t = RadioHelpers.parseADIFDateUTC("20261230", timeStr: "005500")!
+        var rec = QSORecord(
+            callsign: "JL1*CV",
+            qsoDateTime: t,
+            band: "40m",
+            mode: "FT8",
+            paperQslRcvdPending: true,
+            eqslRcvd: true,
+            eqslRcvdDate: t,
+            lotwRcvdPending: true
+        )
+        #expect(rec.paperQslRcvdStatus == .pending)
+        #expect(rec.eqslRcvdStatus == .received)
+        #expect(rec.lotwRcvdStatus == .pending)
+        #expect(rec.customEqslRcvdStatus == .none)
+
+        let adif = ADIFExporter.export(qsos: [rec], profile: .standardFull)
+        #expect(adif.contains("<QSL_RCVD:1>R"))
+        #expect(adif.contains("<EQSL_QSL_RCVD:1>Y"))
+        #expect(adif.contains("<LOTW_QSL_RCVD:1>R"))
+        #expect(adif.contains("<APP_QSLNOTE_ELQSL_RCVD:1>N"))
+
+        let parsed = ADIFParser.parse(string: adif)
+        #expect(parsed.records.count == 1)
+        let p = parsed.records[0]
+        #expect(p.paperQslRcvdStatus == .pending)
+        #expect(p.eqslRcvdStatus == .received)
+        #expect(p.lotwRcvdStatus == .pending)
+        #expect(p.customEqslRcvdStatus == .none)
+
+        // Monotonic merge: none < pending < received
+        let existing = QSORecord(callsign: "JM1*CV", qsoDateTime: t, band: "40m", mode: "SSB", paperQslRcvdPending: false, eqslRcvdPending: true, lotwRcvd: true)
+        let incoming = QSORecord(callsign: "JM1*CV", qsoDateTime: t, band: "40m", mode: "SSB", paperQslRcvdPending: true, eqslRcvd: true, lotwRcvdPending: true)
+        let plan = QSOImportMerger.analyze(existing: [existing], incoming: [incoming], options: MergeOptions(duplicatePolicy: .fillBlanks))
+        let merged = plan.enrichedPairs[0].merged
+        #expect(merged.paperQslRcvdStatus == .pending)
+        #expect(merged.eqslRcvdStatus == .received)
+        #expect(merged.lotwRcvdStatus == .received) // must NOT downgrade received -> pending!
+
+        // Mutual exclusivity
+        rec.paperQslRcvdStatus = .received
+        #expect(rec.paperQslRcvd == true && rec.paperQslRcvdPending == false)
+        rec.paperQslRcvdStatus = .pending
+        #expect(rec.paperQslRcvd == false && rec.paperQslRcvdPending == true)
+        rec.paperQslRcvdStatus = .none
+        #expect(rec.paperQslRcvd == false && rec.paperQslRcvdPending == false)
+    }
+
+    @Test("otherAward round-trips via SIG/SIG_INFO when POTA is empty and via APP_QSLNOTE_AWARD alongside POTA")
+    func otherAwardADIFRoundTrip() {
+        let t = RadioHelpers.parseADIFDateUTC("20261230", timeStr: "010000")!
+
+        // 1. Without POTA: writes SIG + SIG_INFO and APP_QSLNOTE_AWARD
+        let q1 = QSORecord(callsign: "JP1*WD", qsoDateTime: t, band: "40m", mode: "SSB", otherAward: "WCA JA-0123")
+        let adif1 = ADIFExporter.export(qsos: [q1], profile: .standardFull)
+        #expect(adif1.contains("<SIG:3>WCA"))
+        #expect(adif1.contains("<SIG_INFO:7>JA-0123"))
+        #expect(adif1.contains("<APP_QSLNOTE_AWARD:11>WCA JA-0123"))
+        let p1 = ADIFParser.parse(string: adif1).records[0]
+        #expect(p1.otherAward == "WCA JA-0123")
+
+        // 2. With POTA: preserves POTA in SIG/SIG_INFO and otherAward in APP_QSLNOTE_AWARD
+        let q2 = QSORecord(callsign: "JP1*OT", qsoDateTime: t, band: "40m", mode: "FT8", theirPotaRef: "JP-1234", otherAward: "加賀藩")
+        let adif2 = ADIFExporter.export(qsos: [q2], profile: .standardFull)
+        #expect(adif2.contains("<SIG:4>POTA"))
+        #expect(adif2.contains("<SIG_INFO:7>JP-1234"))
+        #expect(adif2.contains("<APP_QSLNOTE_AWARD:3>加賀藩"))
+        let p2 = ADIFParser.parse(string: adif2).records[0]
+        #expect(p2.theirPotaRef == "JP-1234")
+        #expect(p2.otherAward == "加賀藩")
+
+        // 3. External ADIF with SIG/SIG_INFO only
+        let external = "<CALL:6>JA9*XT <QSO_DATE:8>20261230 <TIME_ON:4>0105 <BAND:3>40m <MODE:2>CW <SIG:4>WWFF <SIG_INFO:9>JAFF-0001 <EOR>\n"
+        let p3 = ADIFParser.parse(string: external).records[0]
+        #expect(p3.otherAward == "WWFF JAFF-0001")
+    }
+
+    @Test("QSO history index tracks ordinal count and deduplicated prior bands sorted in band order")
+    func qsoHistoryIndex() {
+        let t0 = RadioHelpers.parseADIFDateUTC("20261201", timeStr: "000000")!
+        let q1 = QSORecord(callsign: "JH1*IS", qsoDateTime: t0, band: "40m", mode: "SSB")
+        let q2 = QSORecord(callsign: "JH1*IS/1", qsoDateTime: t0.addingTimeInterval(3600), band: "20m", mode: "FT8")
+        let q3 = QSORecord(callsign: "JH1*IS", qsoDateTime: t0.addingTimeInterval(7200), band: "40m", mode: "CW")
+        let q4 = QSORecord(callsign: "JH1*IS", qsoDateTime: t0.addingTimeInterval(10800), band: "2m", mode: "FM")
+        let other = QSORecord(callsign: "JA9*TH", qsoDateTime: t0.addingTimeInterval(1800), band: "15m", mode: "SSB")
+
+        // Input deliberately unsorted
+        let index = RadioHelpers.buildHistoryIndex(for: [q4, other, q2, q3, q1])
+
+        #expect(index[q1.id] == RadioHelpers.QSOHistoryInfo(ordinal: 1, pastBands: []))
+        #expect(index[q2.id] == RadioHelpers.QSOHistoryInfo(ordinal: 2, pastBands: ["40m"]))
+        #expect(index[q3.id] == RadioHelpers.QSOHistoryInfo(ordinal: 3, pastBands: ["40m", "20m"]))
+        #expect(index[q4.id] == RadioHelpers.QSOHistoryInfo(ordinal: 4, pastBands: ["40m", "20m"]))
+        #expect(index[other.id] == RadioHelpers.QSOHistoryInfo(ordinal: 1, pastBands: []))
+    }
+
+    @Test("Maidenhead 6-character grid locator calculation")
+    func maidenheadGridSquare() {
+        #expect(RadioHelpers.gridSquare(latitude: 35.681236, longitude: 139.767125) == "PM95vq")
+        #expect(RadioHelpers.gridSquare(latitude: 35.360626, longitude: 138.727363) == "PM95ii")
+        #expect(RadioHelpers.gridSquare(latitude: 43.068661, longitude: 141.350755) == "QN03qb")
+    }
+
+    @Test("JCC/JCG resolver handles Tokyo wards, duplicate city names, designated city wards, Hamamatsu 2024, and Hokkaido split guns")
+    func jccJcgResolverTests() {
+        #expect(JCCJCGResolver.resolve(prefecture: "東京都", locality: "渋谷区", subAdministrativeArea: nil, subLocality: "神宮前") == "JCC 100113")
+        #expect(JCCJCGResolver.resolve(prefecture: "東京都", locality: "府中市", subAdministrativeArea: nil) == "JCC 1007")
+        #expect(JCCJCGResolver.resolve(prefecture: "広島県", locality: "府中市", subAdministrativeArea: nil) == "JCC 3509")
+        #expect(JCCJCGResolver.resolve(prefecture: "神奈川県", locality: "横浜市", subAdministrativeArea: nil, subLocality: "港北区") == "JCC 110109")
+        #expect(JCCJCGResolver.resolve(prefecture: "神奈川県", locality: "横浜市港北区", subAdministrativeArea: nil, subLocality: "日吉") == "JCC 110109")
+        #expect(JCCJCGResolver.resolve(prefecture: "北海道", locality: "札幌市", subAdministrativeArea: "石狩振興局", subLocality: "中央区") == "JCC 010101")
+        #expect(JCCJCGResolver.resolve(prefecture: "静岡県", locality: "浜松市", subAdministrativeArea: nil, subLocality: "中央区") == "JCC 180208")
+        #expect(JCCJCGResolver.resolve(prefecture: "福岡県", locality: "福岡市", subAdministrativeArea: nil, subLocality: "中央区") == "JCC 400103")
+        #expect(JCCJCGResolver.resolve(prefecture: "熊本県", locality: "熊本市", subAdministrativeArea: nil, subLocality: "中央区") == "JCC 430101")
+        #expect(JCCJCGResolver.resolve(prefecture: "東京都", locality: "奥多摩町", subAdministrativeArea: "西多摩郡") == "JCG 10002")
+        #expect(JCCJCGResolver.resolve(prefecture: "北海道", locality: "ニセコ町", subAdministrativeArea: "虻田郡") == "JCG 01006")
+        #expect(JCCJCGResolver.resolve(prefecture: "北海道", locality: "洞爺湖町", subAdministrativeArea: "虻田郡") == "JCG 01007")
+    }
+
+    @Test("JCCJCGResolver.formatQTH produces natural Japanese QTH strings")
+    func formatQTHTests() {
+        #expect(JCCJCGResolver.formatQTH(prefecture: "東京都", locality: "渋谷区", subAdministrativeArea: nil, subLocality: "神宮前") == "東京都渋谷区")
+        #expect(JCCJCGResolver.formatQTH(prefecture: "神奈川県", locality: "横浜市", subAdministrativeArea: nil, subLocality: "港北区日吉") == "神奈川県横浜市港北区")
+        #expect(JCCJCGResolver.formatQTH(prefecture: "東京都", locality: "奥多摩町", subAdministrativeArea: "西多摩郡") == "東京都西多摩郡奥多摩町")
+    }
+
+    @Test("QSL templates reflow cleanly on portrait/landscape toggle, card resize, and fitElementsToCanvas")
+    func qslTemplateOrientationAndResize() {
+        for base in QSLCardTemplate.builtInTemplates {
+            var tpl = base
+            #expect(tpl.hasOverflowingElements == false)
+
+            tpl.applyOrientation(.portrait)
+            #expect(tpl.heightMm > tpl.widthMm)
+            #expect(tpl.hasOverflowingElements == false)
+
+            tpl.applyOrientation(.landscape)
+            #expect(tpl.widthMm > tpl.heightMm)
+            #expect(tpl.hasOverflowingElements == false)
+        }
+
+        // Custom template with overflowing element
+        var custom = QSLCardTemplate(
+            name: "CustomOverflow",
+            cardSize: .jarl,
+            orientation: .landscape,
+            elements: [
+                QSLCardElement(kind: .staticText("HEADER"), xMm: 10, yMm: 10, widthMm: 120, heightMm: 15, fontSizePt: 14),
+                QSLCardElement(kind: .myCallsign, xMm: 10, yMm: 40, widthMm: 120, heightMm: 20, fontSizePt: 24)
+            ]
+        )
+        custom.orientation = .portrait // simulate legacy broken template saved before fix
+        #expect(custom.hasOverflowingElements == true)
+        custom.fitElementsToCanvas()
+        #expect(custom.hasOverflowingElements == false)
+
+        // Custom template applyOrientation and applyCardSize
+        custom.applyOrientation(.landscape)
+        #expect(custom.hasOverflowingElements == false)
+        custom.applyCardSize(.custom(widthMm: 100, heightMm: 60))
+        #expect(custom.hasOverflowingElements == false)
+        #expect(custom.widthMm == 100 && custom.heightMm == 60)
+    }
+
+    @Test("A4 2-up places portrait postcard and JARL cards strictly inside A4 bounds at 1:1 scale")
+    func a4TwoUpPortraitSlots() {
+        let a4W = QSLCardRenderer.a4WidthMm * QSLCardRenderer.mmToPt
+        let a4H = QSLCardRenderer.a4HeightMm * QSLCardRenderer.mmToPt
+
+        for (size, expectedWmm, expectedHmm) in [(QSLCardSize.postcard, 100.0, 148.0), (QSLCardSize.jarl, 90.0, 140.0)] {
+            let tpl = QSLCardTemplate(name: "Portrait", cardSize: size, orientation: .portrait)
+            let slots = QSLCardRenderer.cardSlots(template: tpl, layoutMode: .a4TwoUp)
+            #expect(slots.count == 2)
+
+            for r in slots {
+                #expect(r.minX >= -0.01)
+                #expect(r.minY >= -0.01)
+                #expect(r.maxX <= a4W + 0.01)
+                #expect(r.maxY <= a4H + 0.01)
+                #expect(abs(r.width - expectedWmm * QSLCardRenderer.mmToPt) < 0.5)
+                #expect(abs(r.height - expectedHmm * QSLCardRenderer.mmToPt) < 0.5)
+            }
+            #expect(!slots[0].intersects(slots[1]))
+        }
+    }
+
+    @Test("Photo readability styling fields decode backward-compatibly, round-trip JSON, and presets keep bounds valid")
+    func photoReadabilityStylingAndPresets() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+
+        // Legacy JSON without any photo styling keys
+        let legacyElemJSON = #"{"kind":{"myCallsign":{}},"xMm":5,"yMm":5,"widthMm":50,"heightMm":12}"#.data(using: .utf8)!
+        let decodedElem = try decoder.decode(QSLCardElement.self, from: legacyElemJSON)
+        #expect(decodedElem.textStrokeWidthPt == 0.0)
+        #expect(decodedElem.shadowEnabled == false)
+        #expect(decodedElem.textStrokeColorHex == "#FFFFFF")
+
+        let legacyTplJSON = #"{"name":"Legacy"}"#.data(using: .utf8)!
+        let decodedTpl = try decoder.decode(QSLCardTemplate.self, from: legacyTplJSON)
+        #expect(decodedTpl.backgroundScrimOpacity == 0.0)
+        #expect(decodedTpl.photoFrameMode == .none)
+        #expect(decodedTpl.photoFrameWidthMm == 4.0)
+
+        // Full round-trip of all new styling properties
+        var tpl = QSLCardTemplate.postcardPhoto
+        tpl.backgroundScrimColorHex = "#112233"
+        tpl.backgroundScrimOpacity = 0.35
+        tpl.photoFrameMode = .whiteBorder
+        tpl.photoFrameWidthMm = 5.5
+        tpl.elements[1].textStrokeColorHex = "#FFFFFF"
+        tpl.elements[1].textStrokeWidthPt = 2.4
+        tpl.elements[1].shadowEnabled = true
+        tpl.elements[1].shadowOpacity = 0.75
+        tpl.elements[1].shadowRadiusPt = 4.0
+
+        let encoded = try encoder.encode(tpl)
+        let roundTripped = try decoder.decode(QSLCardTemplate.self, from: encoded)
+        #expect(roundTripped.backgroundScrimColorHex == "#112233")
+        #expect(roundTripped.backgroundScrimOpacity == 0.35)
+        #expect(roundTripped.photoFrameMode == .whiteBorder)
+        #expect(roundTripped.photoFrameWidthMm == 5.5)
+        #expect(roundTripped.elements[1].textStrokeWidthPt == 2.4)
+        #expect(roundTripped.elements[1].shadowEnabled == true)
+        #expect(roundTripped.elements[1].shadowOpacity == 0.75)
+        #expect(roundTripped.elements[1].shadowRadiusPt == 4.0)
+
+        // All 4 presets keep template inside bounds
+        for preset in QSLPhotoReadabilityPreset.allCases {
+            var p = QSLCardTemplate.postcardPhoto
+            p.applyPhotoReadabilityPreset(preset)
+            #expect(p.hasOverflowingElements == false)
+        }
+    }
+
+    @Test("User-editable JCC/JCG overrides take precedence, support additions/disables, and persist in SQLite")
+    func jccJcgOverridesAndPersistence() throws {
+        let overrides: [JCCJCGOverride] = [
+            // Override existing city code
+            JCCJCGOverride(prefecture: "東京都", areaName: "府中市", kind: .jcc, code: "1099", note: "テスト上書き"),
+            // Add brand new municipality not in built-in list
+            JCCJCGOverride(prefecture: "長野県", areaName: "新設市", kind: .jcc, code: "0999", note: "新設"),
+            // Disable an abolished entry
+            JCCJCGOverride(prefecture: "東京都", areaName: "奥多摩町", kind: .jcg, code: "10002", isDisabled: true, note: "廃止テスト")
+        ]
+
+        // Override wins over built-in 1007
+        #expect(JCCJCGResolver.resolve(prefecture: "東京都", locality: "府中市", subAdministrativeArea: nil, overrides: overrides) == "JCC 1099")
+        // Other prefecture same city unaffected
+        #expect(JCCJCGResolver.resolve(prefecture: "広島県", locality: "府中市", subAdministrativeArea: nil, overrides: overrides) == "JCC 3509")
+        // Newly added municipality resolves
+        #expect(JCCJCGResolver.resolve(prefecture: "長野県", locality: "新設市", subAdministrativeArea: nil, overrides: overrides) == "JCC 0999")
+        // Disabled entry returns nil instead of built-in JCG 10002
+        #expect(JCCJCGResolver.resolve(prefecture: "東京都", locality: "奥多摩町", subAdministrativeArea: "西多摩郡", overrides: overrides) == nil)
+
+        // SQLite round-trip
+        let db = try SQLiteDatabase(path: ":memory:")
+        try db.saveJCCJCGOverrides(overrides)
+        let loaded = try db.loadJCCJCGOverrides()
+        #expect(loaded == overrides)
+        #expect(JCCJCGResolver.builtInEntries().count > 1300)
+    }
+
+    @Test("SQLite integrity check detects corrupted JSON rows and online backup creates a valid copy")
+    func sqliteIntegrityCheckAndBackup() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("QSLnoteIntegrityTest_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let dbURL = tmpDir.appendingPathComponent("source.sqlite")
+        let backupURL = tmpDir.appendingPathComponent("backup.sqlite")
+
+        let db = try SQLiteDatabase(path: dbURL.path)
+        let validQSO = QSORecord(callsign: "JK1*K", band: "70cm", mode: "FM")
+        try db.upsertQSO(validQSO)
+
+        // Clean check passes
+        let cleanReport = db.runIntegrityCheck(full: true)
+        #expect(cleanReport.hasIssues == false)
+        #expect(cleanReport.sqliteIntegrityOK == true)
+        #expect(cleanReport.totalQSORows == 1)
+
+        // Online backup creates a readable standalone DB
+        try db.createBackupCopy(to: backupURL)
+        let backupDB = try SQLiteDatabase(path: backupURL.path)
+        #expect(try backupDB.fetchAllQSOs().count == 1)
+        #expect(backupDB.runIntegrityCheck(full: true).hasIssues == false)
+
+        // Inject corrupted JSON rows directly via sqlite3
+        var rawDB: OpaquePointer?
+        #expect(sqlite3_open_v2(dbURL.path, &rawDB, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        defer { if let rawDB { sqlite3_close(rawDB) } }
+
+        let injectSQL = """
+            INSERT INTO qsos (id, callsign, qso_timestamp, band, mode, updated_at, payload_json)
+            VALUES ('bad-qso-1', 'BAD1', 0, '70cm', 'FM', 0, '{broken json');
+            INSERT INTO card_templates (id, name, updated_at, payload_json)
+            VALUES ('bad-tpl-1', 'BadTpl', 0, '{broken json');
+            INSERT OR REPLACE INTO app_settings (key, value_json)
+            VALUES ('station_profile', '{broken json');
+        """
+        #expect(sqlite3_exec(rawDB, injectSQL, nil, nil, nil) == SQLITE_OK)
+
+        let badReport = db.runIntegrityCheck(full: true)
+        #expect(badReport.hasIssues == true)
+        #expect(badReport.corruptedQSOIDs == ["bad-qso-1"])
+        #expect(badReport.corruptedTemplateIDs == ["bad-tpl-1"])
+        #expect(badReport.stationProfileCorrupted == true)
+        #expect(badReport.jccOverridesCorrupted == false)
+    }
+
+    @Test("Default band/mode is 70cm (430MHz) FM and legacy StationProfile JSON decodes safely")
+    func defaultBandIs70cmFM() throws {
+        let profile = StationProfile()
+        #expect(profile.defaultBand == "70cm")
+        #expect(profile.defaultMode == "FM")
+
+        let qso = QSORecord(callsign: "JA1*HF")
+        #expect(qso.band == "70cm")
+        #expect(qso.mode == "FM")
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let legacy = try decoder.decode(StationProfile.self, from: #"{"myCallsign":"JA1*LD"}"#.data(using: .utf8)!)
+        #expect(legacy.defaultBand == "70cm")
+        #expect(legacy.defaultMode == "FM")
+    }
+
+    @Test("StationProfile defaults are blank for personal fields and StationPreset persists in SQLite")
+    func stationDefaultsAndPresets() throws {
+        let blank = StationProfile()
+        #expect(blank.myCallsign == "")
+        #expect(blank.myQth == "")
+        #expect(blank.myJccJcg == "")
+        #expect(blank.myGridSquare == "")
+        #expect(blank.defaultRig == "")
+        #expect(blank.defaultAntenna == "")
+        #expect(blank.defaultPowerWatts == nil)
+        #expect(blank.defaultQslMessage == "")
+
+        let db = try SQLiteDatabase(path: ":memory:")
+        let presets = [
+            StationPreset(name: "自宅固定", myCallsign: "JS1HOME", myGridSquare: "PM95tq", myQth: "東京都渋谷区", myJccJcg: "JCC 100113", rig: "IC-7300", antenna: "GP", powerWatts: 50, defaultBand: "70cm", defaultMode: "FM"),
+            StationPreset(name: "POTA移動", myCallsign: "JS1HOME/1", myGridSquare: "PM95tl", myQth: "神奈川県横浜市", myJccJcg: "JCC 1101", rig: "IC-705", antenna: "RH770", powerWatts: 5, potaRef: "JP-0001", defaultBand: "40m", defaultMode: "CW")
+        ]
+        try db.saveStationPresets(presets)
+        let loaded = try db.loadStationPresets()
+        #expect(loaded == presets)
+        #expect(db.runIntegrityCheck(full: true).stationPresetsCorrupted == false)
+    }
+
+    @Test("JARL bureau sort orders domestic areas 1..9,0, 7K1 in 1-area, 8J special stations, manager routing, and DX last")
+    func jarlBureauSortOrder() {
+        let qsos = [
+            QSORecord(callsign: "W6*BC", band: "20m", mode: "FT8"),
+            QSORecord(callsign: "JA0*ZZ", band: "70cm", mode: "FM"),
+            QSORecord(callsign: "JA2*AA", band: "40m", mode: "SSB"),
+            QSORecord(callsign: "7K1*AA", band: "70cm", mode: "FM"),
+            QSORecord(callsign: "8J1TEST", band: "40m", mode: "CW"),
+            QSORecord(callsign: "JR1*BB/P", band: "2m", mode: "FM"),
+            QSORecord(callsign: "DX9*GR", band: "15m", mode: "SSB", qslVia: "JA1TEST"),
+            QSORecord(callsign: "JA1*AA", band: "70cm", mode: "FM")
+        ]
+
+        let sorted = QSLCardPrintPage.buildPages(from: qsos, groupByCallsign: false, sortOrder: .jarlBureau)
+        let calls = sorted.map(\.targetCallsign)
+        #expect(calls == [
+            "JA1*AA",
+            "DX9*GR",    // routed via JA1TEST -> 1-area JA1TEST
+            "JR1*BB/P",  // base JR1*BB -> 1-area prefix group 0
+            "7K1*AA",    // 1-area prefix group 1
+            "8J1TEST",   // 1-area prefix group 2
+            "JA2*AA",    // 2-area
+            "JA0*ZZ",    // 0-area (rank 10)
+            "W6*BC"      // DX overseas last
+        ])
+    }
+
+    @Test("AppStoragePaths.cleanupUnusedCardAssets removes only unreferenced bg-* files")
+    func unusedCardAssetsCleanup() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("QSLnoteAssetCleanup_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let keep = tmpDir.appendingPathComponent("bg-keep.png")
+        let orphan = tmpDir.appendingPathComponent("bg-orphan.png")
+        let unrelated = tmpDir.appendingPathComponent("notes.txt")
+        try Data("keep".utf8).write(to: keep)
+        try Data("orphan".utf8).write(to: orphan)
+        try Data("notes".utf8).write(to: unrelated)
+
+        let removed = AppStoragePaths.cleanupUnusedCardAssets(referencedFilenames: ["bg-keep.png"], in: tmpDir)
+        #expect(removed == 1)
+        #expect(FileManager.default.fileExists(atPath: keep.path) == true)
+        #expect(FileManager.default.fileExists(atPath: orphan.path) == false)
+        #expect(FileManager.default.fileExists(atPath: unrelated.path) == true)
+    }
+
+    @Test("Grid square reverse lookup, Haversine distance/azimuth, wavelength, call area, and ITU phonetics")
+    func utilityGeoAntennaAndCallsignHelpers() throws {
+        // 6-char round-trip
+        for gl in ["PM95vq", "QN03qb", "PM74rq"] {
+            let b = try #require(RadioHelpers.coordinates(forGridSquare: gl))
+            #expect(RadioHelpers.gridSquare(latitude: b.centerLat, longitude: b.centerLon).lowercased() == gl.lowercased())
+        }
+        // 4-char locator
+        let b4 = try #require(RadioHelpers.coordinates(forGridSquare: "PM95"))
+        #expect(b4.maxLon - b4.minLon == 2.0)
+        #expect(b4.maxLat - b4.minLat == 1.0)
+        #expect(RadioHelpers.coordinates(forGridSquare: "ZZ99") == nil)
+
+        // Tokyo PM95vq -> Osaka PM74rq (~409km WSW)
+        let tokyo = try #require(RadioHelpers.coordinates(forGridSquare: "PM95vq"))
+        let osaka = try #require(RadioHelpers.coordinates(forGridSquare: "PM74rq"))
+        let path = RadioHelpers.geoPath(fromLat: tokyo.centerLat, fromLon: tokyo.centerLon, toLat: osaka.centerLat, toLon: osaka.centerLon)
+        #expect(path.distanceKm > 395 && path.distanceKm < 420)
+        #expect(path.shortPathAzimuthDeg > 245 && path.shortPathAzimuthDeg < 270)
+        #expect(path.compassLabel.contains("WSW") || path.compassLabel.contains("W"))
+
+        // Wavelength / antenna lengths at 433 MHz
+        let lambda = try #require(RadioHelpers.wavelengthMeters(frequencyMHz: 433.0))
+        let quarter = try #require(RadioHelpers.quarterWaveElementMeters(frequencyMHz: 433.0))
+        let dipole = try #require(RadioHelpers.halfWaveDipoleMeters(frequencyMHz: 433.0))
+        #expect(abs(lambda - 0.69236) < 0.001)
+        #expect(abs(quarter - 0.1644) < 0.001)
+        #expect(abs(dipole - 0.3288) < 0.001)
+
+        // Call area & phonetics
+        #expect(RadioHelpers.japanCallAreaInfo(forCallsign: "JH1*BC")?.contains("1エリア") == true)
+        #expect(RadioHelpers.japanCallAreaInfo(forCallsign: "7K1*YZ")?.contains("1エリア") == true)
+        #expect(RadioHelpers.japanCallAreaInfo(forCallsign: "JA0*ZZ")?.contains("0エリア") == true)
+        #expect(RadioHelpers.japanCallAreaInfo(forCallsign: "JA3*EF/1")?.contains("移動先: 1エリア") == true)
+        #expect(RadioHelpers.japanCallAreaInfo(forCallsign: "W6*BC") == nil)
+
+        let phon = RadioHelpers.phoneticSpelling(forCallsign: "JA1")
+        #expect(phon.map(\.word) == ["Juliett", "Alfa", "One"])
+    }
+
+    @Test("JCC/JCG reverse lookup and search handle Tokyo wards, designated wards, split guns, and overrides")
+    func jccJcgReverseLookupAndSearch() throws {
+        let shibuya = try #require(JCCJCGResolver.lookupByCode("100113"))
+        #expect(shibuya.fullDisplayName == "東京都渋谷区")
+
+        let kohoku = try #require(JCCJCGResolver.lookupByCode("JCC 110109"))
+        #expect(kohoku.fullDisplayName == "神奈川県横浜市港北区")
+
+        let nishitama = try #require(JCCJCGResolver.lookupByCode("10002"))
+        #expect(nishitama.fullDisplayName == "東京都西多摩郡")
+
+        let abuta = try #require(JCCJCGResolver.lookupByCode("01006"))
+        #expect(abuta.subAreas.contains("ニセコ町"))
+
+        // Override priority
+        let ov = [JCCJCGOverride(prefecture: "東京都", areaName: "テスト新市", kind: .jcc, code: "100113")]
+        let overridden = try #require(JCCJCGResolver.lookupByCode("100113", overrides: ov))
+        #expect(overridden.areaName == "テスト新市")
+        #expect(overridden.isOverride == true)
+
+        // Forward search finds both Fuchu cities
+        let fuchu = JCCJCGResolver.search("府中")
+        #expect(fuchu.contains(where: { $0.code == "1007" && $0.prefecture == "東京都" }))
+        #expect(fuchu.contains(where: { $0.code == "3509" && $0.prefecture == "広島県" }))
+    }
+
+    @Test("Wabun phonetic table and kana decomposition handle dakuten/handakuten and digits")
+    func wabunPhoneticTests() {
+        #expect(RadioHelpers.ituPhoneticTable.count == 36)
+        #expect(RadioHelpers.wabunPhoneticTable.count >= 60)
+
+        let shibuya = RadioHelpers.wabunPhoneticSpelling(for: "しぶやく")
+        #expect(shibuya.map(\.char) == ["シ", "フ", "゛", "ヤ", "ク"])
+        #expect(shibuya.first?.phrase == "新聞のシ")
+        #expect(shibuya[2].phrase == "濁点")
+
+        let gagigu = RadioHelpers.wabunPhoneticSpelling(for: "がぱ1")
+        #expect(gagigu.map(\.char) == ["カ", "゛", "ハ", "゜", "1"])
+        #expect(gagigu[3].phrase == "半濁点")
+        #expect(gagigu[4].phrase == "数字のひと")
+    }
+
+    @Test("Custom band plan persists in SQLite and overrides japanBandInfo and integrity check")
+    func customBandPlanPersistence() throws {
+        let db = try SQLiteDatabase(path: ":memory:")
+        let custom = [
+            RadioHelpers.BandDefinition(
+                name: "70cm",
+                lowerMHz: 430.0,
+                upperMHz: 440.0,
+                defaultFrequencyMHz: 433.020,
+                frequencyLabel: "430MHz",
+                japanEdgeLabel: "430.000 - 440.000 MHz (改訂)",
+                japanLicenseNote: "カスタム注釈"
+            )
+        ]
+        try db.saveCustomBandPlan(custom)
+        let loaded = try db.loadCustomBandPlan()
+        #expect(loaded == custom)
+        #expect(db.runIntegrityCheck(full: true).bandPlanCorrupted == false)
+
+        let info = RadioHelpers.japanBandInfo(forBand: "70cm", bands: loaded)
+        #expect(info?.edgeLabel == "430.000 - 440.000 MHz (改訂)")
+        #expect(info?.licenseNote == "カスタム注釈")
+    }
+
+    @Test("CWDecoderEngine accurately decodes synthesized 18 WPM International and Wabun Morse with noise")
+    func cwDecoderEngineTests() {
+        // 1. International Morse
+        let intlInput = "CQ CQ DE TEST K"
+        let intlSamples = CWDecoderEngine.synthesizeToneSamples(
+            text: intlInput,
+            mode: .international,
+            wpm: 18,
+            toneHz: 700,
+            sampleRate: 44100,
+            noiseAmplitude: 0.03
+        )
+        let intlDecoder = CWDecoderEngine(mode: .international, targetFrequencyHz: 700, sensitivity: 0.55, initialWPM: 18)
+        var idx = 0
+        while idx < intlSamples.count {
+            let end = min(intlSamples.count, idx + 512)
+            _ = intlDecoder.process(samples: Array(intlSamples[idx..<end]), sampleRate: 44100)
+            idx = end
+        }
+        let intlOut = intlDecoder.flush().decodedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(intlOut == intlInput)
+
+        // 2. Wabun Morse
+        let wabunInput = "イロハ"
+        let wabunSamples = CWDecoderEngine.synthesizeToneSamples(
+            text: wabunInput,
+            mode: .wabun,
+            wpm: 18,
+            toneHz: 700,
+            sampleRate: 44100,
+            noiseAmplitude: 0.03
+        )
+        let wabunDecoder = CWDecoderEngine(mode: .wabun, targetFrequencyHz: 700, sensitivity: 0.55, initialWPM: 18)
+        idx = 0
+        while idx < wabunSamples.count {
+            let end = min(wabunSamples.count, idx + 512)
+            _ = wabunDecoder.process(samples: Array(wabunSamples[idx..<end]), sampleRate: 44100)
+            idx = end
+        }
+        let wabunOut = wabunDecoder.flush().decodedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(wabunOut == wabunInput)
+    }
+
+    @Test("Cheat sheet tables cover all call areas, Gojūon Wabun phonetics, and Morse rows accurately")
+    func cheatSheetReferenceDataTests() {
+        #expect(RadioHelpers.japanCallAreas.count == 10)
+        #expect(RadioHelpers.japanCallAreas.map(\.areaDigit) == ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"])
+        #expect(RadioHelpers.portableSuffixNotes.count >= 5)
+
+        let gojuonChars = RadioHelpers.wabunPhoneticGojuonRows.flatMap { $0.items.compactMap { $0?.char } }
+        #expect(gojuonChars.count == RadioHelpers.wabunPhoneticTable.count)
+
+        let wabunMorsePairs = CWDecoderEngine.wabunMorseGojuonRows.flatMap { $0.items.compactMap { $0 } }
+        #expect(wabunMorsePairs.count == CWDecoderEngine.wabunTable.count)
+        for pair in wabunMorsePairs {
+            #expect(CWDecoderEngine.wabunTable[pair.code] == pair.char)
+        }
+        #expect(CWDecoderEngine.internationalReferenceList.count >= 40)
+        #expect(CWDecoderEngine.formatMorseDisplay(".-") == "・−")
+    }
+
+    @Test("LocationAutoFillState supports bidirectional JCC <-> GL -> QTH auto-fill without ping-pong loops")
+    func locationAutoFillStateTests() {
+        // 1. JCC entered first -> QTH immediate + GL lookup request -> GL applied (key stays .jcc)
+        var s1 = LocationAutoFillState()
+        let u1 = s1.userEditedJCC("1101", currentGL: "", currentQTH: "")
+        #expect(s1.key == .jcc)
+        #expect(s1.qthAutoFilled == true)
+        #expect(u1.qth == "神奈川県横浜市")
+        guard case let .gridSquareFromJCC(gen1, code1, addr1, _) = u1.lookupRequest else {
+            Issue.record("Expected .gridSquareFromJCC request")
+            return
+        }
+        #expect(code1 == "1101")
+        #expect(addr1 == "神奈川県横浜市")
+        let appliedGL1 = s1.applyGridSquareLookupResult(generation: gen1, resolvedGL: "pm95tk", currentGL: "")
+        #expect(appliedGL1 == "PM95TK")
+        #expect(s1.glAutoFilled == true)
+        #expect(s1.key == .jcc)
+
+        // 2. GL entered first -> reverse lookup request -> JCC + QTH applied (key stays .gridSquare)
+        var s2 = LocationAutoFillState()
+        let u2 = s2.userEditedGridSquare("PM95tq", currentJCC: "", currentQTH: "")
+        #expect(s2.key == .gridSquare)
+        guard case let .jccAndQTHFromGridSquare(gen2, gl2, _) = u2.lookupRequest else {
+            Issue.record("Expected .jccAndQTHFromGridSquare request")
+            return
+        }
+        #expect(gl2 == "PM95TQ")
+        let applied2 = s2.applyReverseGLLookupResult(
+            generation: gen2,
+            resolvedJCC: "JCC 100113",
+            resolvedQTH: "東京都渋谷区",
+            currentJCC: "",
+            currentQTH: ""
+        )
+        #expect(applied2.didChange == true)
+        #expect(applied2.jcc == "JCC 100113")
+        #expect(applied2.qth == "東京都渋谷区")
+        #expect(s2.jccAutoFilled == true)
+        #expect(s2.qthAutoFilled == true)
+        #expect(s2.key == .gridSquare)
+
+        // 3. JCC first, then manual GL edit -> does NOT clobber JCC or QTH, emits .none
+        var s3 = LocationAutoFillState()
+        _ = s3.userEditedJCC("1101", currentGL: "", currentQTH: "")
+        let u3GL = s3.userEditedGridSquare("PM95vr", currentJCC: "1101", currentQTH: "神奈川県横浜市")
+        #expect(s3.glAutoFilled == false)
+        #expect(u3GL.lookupRequest == .none)
+        #expect(u3GL.jccJcg == "1101")
+        #expect(u3GL.qth == "神奈川県横浜市")
+        // Subsequent JCC change updates tentative QTH while preserving manual GL
+        let u3JCC = s3.userEditedJCC("110109", currentGL: "PM95vr", currentQTH: "神奈川県横浜市")
+        #expect(u3JCC.lookupRequest == .none)
+        #expect(u3JCC.gridSquare == "PM95vr")
+        #expect(u3JCC.qth == "神奈川県横浜市港北区")
+        #expect(s3.qthAutoFilled == true)
+
+        // 4. GL first, then manual JCC edit -> updates tentative QTH while preserving manual GL
+        var s4 = LocationAutoFillState()
+        _ = s4.userEditedGridSquare("PM95tq", currentJCC: "", currentQTH: "")
+        let u4 = s4.userEditedJCC("1101", currentGL: "PM95tq", currentQTH: "")
+        #expect(s4.jccAutoFilled == false)
+        #expect(s4.qthAutoFilled == true)
+        #expect(u4.qth == "神奈川県横浜市")
+        #expect(u4.gridSquare == "PM95tq")
+        #expect(u4.lookupRequest == .none)
+
+        // 5. Stale generation tokens are rejected
+        var s5 = LocationAutoFillState()
+        let u5a = s5.userEditedJCC("1101", currentGL: "", currentQTH: "")
+        let u5b = s5.userEditedJCC("110109", currentGL: "", currentQTH: u5a.qth)
+        guard case let .gridSquareFromJCC(oldGen, _, _, _) = u5a.lookupRequest,
+              case let .gridSquareFromJCC(newGen, _, _, _) = u5b.lookupRequest else {
+            Issue.record("Expected two gridSquareFromJCC requests")
+            return
+        }
+        #expect(oldGen != newGen)
+        #expect(s5.applyGridSquareLookupResult(generation: oldGen, resolvedGL: "PM95AA", currentGL: "") == nil)
+        #expect(s5.applyGridSquareLookupResult(generation: newGen, resolvedGL: "PM95BB", currentGL: "") == "PM95BB")
+
+        // 6. Clearing primary key clears only tentative auto-filled fields, keeping manual edits
+        s5.userEditedQTH()
+        let u5Clear = s5.userEditedJCC("", currentGL: "PM95BB", currentQTH: "神奈川県横浜市港北区（移動）")
+        #expect(u5Clear.gridSquare == "")
+        #expect(u5Clear.qth == "神奈川県横浜市港北区（移動）")
+        #expect(s5.key == nil)
+
+        // 7. formatPlacemarkQTH handles both JP and DX addresses
+        let jpQTH = LocationAutoFillState.formatPlacemarkQTH(
+            prefecture: "東京都",
+            locality: "渋谷区",
+            subAdministrativeArea: nil,
+            subLocality: nil,
+            country: "日本",
+            isoCountryCode: "JP"
+        )
+        #expect(jpQTH == "東京都渋谷区")
+        let dxQTH = LocationAutoFillState.formatPlacemarkQTH(
+            prefecture: "CA",
+            locality: "San Francisco",
+            subAdministrativeArea: nil,
+            subLocality: nil,
+            country: "United States",
+            isoCountryCode: "US"
+        )
+        #expect(dxQTH == "San Francisco, CA, United States")
+    }
+
+    @Test("Legacy HAMLogMac storage migration and APP_HAMLOGMAC_* ADIF tags remain compatible")
+    func legacyMigrationAndADIFCompatibilityTests() throws {
+        // 1. Legacy ADIF tags parse cleanly
+        let legacyADIF = """
+        <PROGRAMID:9>HAMLogMac <EOH>
+        <CALL:6>JA1*YZ <QSO_DATE:8>20261201 <TIME_ON:4>1200 <BAND:4>70cm <MODE:2>FM <APP_HAMLOGMAC_AWARD:4>テスト藩 <APP_HAMLOGMAC_ELQSL_SENT:1>Y <APP_HAMLOGMAC_ELQSL_RCVD:1>R <EOR>
+        """
+        let parsed = ADIFParser.parse(string: legacyADIF).records
+        #expect(parsed.count == 1)
+        #expect(parsed[0].otherAward == "テスト藩")
+        #expect(parsed[0].customEqslStatus == .sent)
+        #expect(parsed[0].customEqslRcvdStatus == .pending)
+        #expect(parsed[0].sourceApp == "HAMLogMac")
+
+        // 2. Legacy storage migration copies DB + CardAssets and preserves legacy folder
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("QSLnoteMigration_\(UUID().uuidString)", isDirectory: true)
+        let legacyDir = root.appendingPathComponent("HAMLogMac", isDirectory: true)
+        let targetDir = root.appendingPathComponent("QSLnote", isDirectory: true)
+        let legacyAssets = legacyDir.appendingPathComponent("CardAssets", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try fm.createDirectory(at: legacyAssets, withIntermediateDirectories: true)
+        try Data("legacy-db".utf8).write(to: legacyDir.appendingPathComponent("hamlog.sqlite"))
+        try Data("asset-bytes".utf8).write(to: legacyAssets.appendingPathComponent("bg-test.png"))
+
+        AppStoragePaths.migrateLegacyDataIfNeeded(from: legacyDir, to: targetDir)
+
+        let migratedDB = targetDir.appendingPathComponent("qslnote.sqlite")
+        let migratedAsset = targetDir.appendingPathComponent("CardAssets/bg-test.png")
+        #expect(fm.fileExists(atPath: migratedDB.path))
+        #expect((try Data(contentsOf: migratedDB)) == Data("legacy-db".utf8))
+        #expect((try Data(contentsOf: migratedAsset)) == Data("asset-bytes".utf8))
+        #expect(fm.fileExists(atPath: legacyDir.appendingPathComponent("hamlog.sqlite").path))
+
+        // 3. Subsequent call is a no-op and does not overwrite existing target DB
+        try Data("new-db".utf8).write(to: migratedDB)
+        AppStoragePaths.migrateLegacyDataIfNeeded(from: legacyDir, to: targetDir)
+        #expect((try Data(contentsOf: migratedDB)) == Data("new-db".utf8))
+    }
+}

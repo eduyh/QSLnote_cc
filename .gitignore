@@ -1,0 +1,30 @@
+# SwiftPM / macOS build artifacts
+.build/
+.swiftpm/
+dist/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+.DS_Store
+
+# User log & station data (never commit personal callsigns, QSO logs, or card images)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.db
+*.adi
+*.adif
+*.cbr
+*.pdf
+CardAssets/
+*.local.json
+.env
+
+# Editor / AI tooling
+.vscode/
+.idea/
+.claude/
+.gemini/
+*.swp
+*~

@@ -1,0 +1,324 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+import QSLnoteCore
+
+public struct ElectronicQSLView: View {
+    @Bindable var store: LogbookStore
+    @ViewState private var selectedTab: Int = 0
+    @ViewState private var service: ElectronicQSLServiceType = .eqsl
+    @ViewState private var showQueuedOnly: Bool = true
+    @ViewState private var selectedIssueIDs: Set<UUID> = []
+    @ViewState private var confirmToleranceMinutes: Double = 30
+    @ViewState private var loadedFilename: String = ""
+    @ViewState private var confirmationAnalysis: ElectronicQSLConfirmationAnalysis?
+
+    public init(store: LogbookStore) {
+        self.store = store
+    }
+
+    private var unissuedList: [QSORecord] {
+        if showQueuedOnly {
+            return ElectronicQSLService.queuedQSOs(from: store.qsos, service: service)
+        }
+        return ElectronicQSLService.unissuedQSOs(from: store.qsos, service: service)
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                Picker("モード", selection: $selectedTab) {
+                    Text("電子QSL発行 (ADIF出力)").tag(0)
+                    Text("電子QSL到着照合 (ADIF取込)").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 420)
+
+                Picker("サービス", selection: $service) {
+                    ForEach(ElectronicQSLServiceType.allCases) { s in
+                        Text(s.displayName).tag(s)
+                    }
+                }
+                .frame(width: 220)
+                .onChange(of: service) { _, _ in
+                    selectedIssueIDs = Set(unissuedList.map(\.id))
+                    confirmationAnalysis = nil
+                    loadedFilename = ""
+                }
+
+                Spacer()
+            }
+            .padding()
+            .background(.bar)
+
+            Divider()
+
+            if selectedTab == 0 {
+                issuanceView
+            } else {
+                confirmationView
+            }
+        }
+        .navigationTitle("電子QSL管理")
+        .onAppear {
+            showQueuedOnly = !ElectronicQSLService.queuedQSOs(from: store.qsos, service: service).isEmpty
+            selectedIssueIDs = Set(unissuedList.map(\.id))
+        }
+    }
+
+    private var issuanceView: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("\(service.displayName) 対象交信: \(unissuedList.count)件")
+                    .font(.headline)
+                Toggle("送信予定 (予) のみ表示", isOn: $showQueuedOnly)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .onChange(of: showQueuedOnly) { _, _ in
+                        selectedIssueIDs = Set(unissuedList.map(\.id))
+                    }
+                Spacer()
+                Button("すべて選択") {
+                    selectedIssueIDs = Set(unissuedList.map(\.id))
+                }
+                .controlSize(.small)
+                Button("選択解除") {
+                    selectedIssueIDs.removeAll()
+                }
+                .controlSize(.small)
+                Button {
+                    issueSelectedQSOs()
+                } label: {
+                    Label("ADIF出力して「発行済」にする (\(selectedIssueIDs.count)件)", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedIssueIDs.isEmpty)
+            }
+            .padding()
+
+            Divider()
+
+            if unissuedList.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.green)
+                    Text("\(service.displayName) の未発行QSOはありません")
+                        .font(.headline)
+                    Text("すべての交信ログが発行済みです。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Table(unissuedList) {
+                    TableColumn("選択") { qso in
+                        Toggle("", isOn: Binding(
+                            get: { selectedIssueIDs.contains(qso.id) },
+                            set: { on in
+                                if on { selectedIssueIDs.insert(qso.id) } else { selectedIssueIDs.remove(qso.id) }
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                    }
+                    .width(44)
+
+                    TableColumn("日時 (\(store.stationProfile.displayTimezone.shortLabel))") { qso in
+                        Text(RadioHelpers.formatDateTime(qso.qsoDateTime, timezone: store.stationProfile.displayTimezone))
+                            .font(.system(.caption, design: .monospaced))
+                    }
+                    .width(min: 120, ideal: 130)
+
+                    TableColumn("コールサイン") { qso in
+                        Text(qso.callsign)
+                            .font(.system(.body, design: .monospaced).bold())
+                    }
+                    .width(min: 100, ideal: 120)
+
+                    TableColumn("バンド / モード") { qso in
+                        Text("\(qso.band) \(qso.displayMode)")
+                            .font(.caption)
+                    }
+                    .width(min: 95, ideal: 110)
+
+                    TableColumn("RST") { qso in
+                        Text("\(qso.rstSent) / \(qso.rstRcvd)")
+                            .font(.system(.caption, design: .monospaced))
+                    }
+                    .width(min: 70, ideal: 80)
+
+                    TableColumn("QTH / 備考") { qso in
+                        Text([qso.qth, qso.remarks].filter { !$0.isEmpty }.joined(separator: " • "))
+                            .font(.caption)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    private var confirmationView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Button {
+                    chooseConfirmationADIF()
+                } label: {
+                    Label("受領ADIFを選択 (eQSL/LoTW Inbox等)", systemImage: "doc.badge.plus")
+                }
+                .buttonStyle(.bordered)
+
+                Picker("時刻許容幅", selection: $confirmToleranceMinutes) {
+                    Text("±5分").tag(5.0)
+                    Text("±15分").tag(15.0)
+                    Text("±30分").tag(30.0)
+                    Text("±60分").tag(60.0)
+                }
+                .frame(width: 155)
+
+                if !loadedFilename.isEmpty {
+                    Text("読込済: \(loadedFilename)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if let analysis = confirmationAnalysis, !analysis.newlyConfirmed.isEmpty {
+                    Button {
+                        let updated = ElectronicQSLService.applyConfirmations(
+                            matches: analysis.newlyConfirmed,
+                            service: service
+                        )
+                        store.upsertQSOs(updated, status: "\(service.displayName) \(updated.count)件を「到着済」に更新しました。")
+                        confirmationAnalysis = nil
+                        loadedFilename = ""
+                    } label: {
+                        Label("新規到着 \(analysis.newlyConfirmed.count)件を一括反映", systemImage: "checkmark.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+
+            if let analysis = confirmationAnalysis {
+                HStack(spacing: 12) {
+                    StatCard(title: "新規到着 (更新対象)", value: "\(analysis.newlyConfirmed.count) 件", color: .green)
+                    StatCard(title: "既到着 (変更なし)", value: "\(analysis.alreadyConfirmed.count) 件", color: .secondary)
+                    StatCard(title: "自ログ未一致", value: "\(analysis.unmatchedIncoming.count) 件", color: .orange)
+                }
+
+                HSplitView {
+                    GroupBox("新規に「到着済」へ更新される交信 (\(analysis.newlyConfirmed.count))") {
+                        List(analysis.newlyConfirmed) { match in
+                            HStack {
+                                Text(match.existing.callsign)
+                                    .font(.system(.callout, design: .monospaced).bold())
+                                Text("\(match.existing.band) \(match.existing.displayMode)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text(RadioHelpers.formatDateTime(match.existing.qsoDateTime, timezone: store.stationProfile.displayTimezone))
+                                    .font(.system(.caption, design: .monospaced))
+                            }
+                        }
+                    }
+
+                    GroupBox("未一致の受領レコード (\(analysis.unmatchedIncoming.count))") {
+                        List(analysis.unmatchedIncoming) { inc in
+                            HStack {
+                                Text(inc.callsign)
+                                    .font(.system(.callout, design: .monospaced))
+                                Text("\(inc.band) \(inc.displayMode)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text(RadioHelpers.formatDateTime(inc.qsoDateTime, timezone: store.stationProfile.displayTimezone))
+                                    .font(.system(.caption, design: .monospaced))
+                            }
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "envelope.badge.shield.half.filled")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.tertiary)
+                    Text("eQSL / LoTW 等からダウンロードした確認済みADIFを読み込むと、自動で照合します")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding()
+    }
+
+    private func issueSelectedQSOs() {
+        let targets = unissuedList.filter { selectedIssueIDs.contains($0.id) }
+        guard !targets.isEmpty else { return }
+
+        let bundle = ElectronicQSLService.prepareIssuanceExport(
+            qsos: targets,
+            service: service,
+            station: store.stationProfile
+        )
+
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(service.rawValue)_export_\(RadioHelpers.formatADIFDateUTC(Date())).adi"
+        panel.allowedContentTypes = [.init(filenameExtension: "adi") ?? .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            try bundle.adifContent.write(to: url, atomically: true, encoding: .utf8)
+            store.upsertQSOs(bundle.updatedQSOs, status: "\(service.displayName) 用ADIFを出力し、\(targets.count)件を「発行済」にしました。")
+            selectedIssueIDs = Set(unissuedList.map(\.id))
+        } catch {
+            store.errorMessage = "ADIFの書き出しに失敗しました: \(error.localizedDescription)"
+        }
+    }
+
+    private func chooseConfirmationADIF() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [
+            UTType(filenameExtension: "adi") ?? .plainText,
+            UTType(filenameExtension: "adif") ?? .plainText,
+            .plainText
+        ]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let parsed = try ADIFParser.parse(url: url)
+            loadedFilename = url.lastPathComponent
+            confirmationAnalysis = ElectronicQSLService.analyzeIncomingConfirmation(
+                existing: store.qsos,
+                incomingRecords: parsed.records,
+                service: service,
+                timeToleranceMinutes: confirmToleranceMinutes
+            )
+        } catch {
+            store.errorMessage = "受領ADIFを読み込めませんでした: \(error.localizedDescription)"
+        }
+    }
+}
+
+private struct StatCard: View {
+    let title: String
+    let value: String
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title3.bold())
+                .foregroundStyle(color)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
