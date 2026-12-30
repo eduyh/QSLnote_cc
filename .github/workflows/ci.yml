@@ -3,11 +3,27 @@ name: CI
 on:
   push:
     branches: [main, master]
+    paths:
+      - "Package.swift"
+      - "Sources/**"
+      - "Tests/**"
+      - ".github/workflows/ci.yml"
   pull_request:
+    paths:
+      - "Package.swift"
+      - "Sources/**"
+      - "Tests/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -15,8 +31,5 @@ jobs:
       - name: Show Swift version
         run: swift --version
 
-      - name: Run unit tests
+      - name: Build and run unit tests
         run: swift test
-
-      - name: Build application
-        run: swift build
