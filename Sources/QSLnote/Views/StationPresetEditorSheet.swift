@@ -147,7 +147,13 @@ public struct StationPresetEditorSheet: View {
             } else {
                 List {
                     ForEach(store.stationPresets) { preset in
-                        HStack(spacing: 12) {
+                        let idx = store.stationPresets.firstIndex(where: { $0.id == preset.id }) ?? 0
+                        HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .help("ドラッグして並び替え")
+
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(preset.name)
@@ -176,6 +182,27 @@ public struct StationPresetEditorSheet: View {
                                     .lineLimit(1)
                             }
                             Spacer()
+                            HStack(spacing: 2) {
+                                Button {
+                                    store.moveStationPreset(id: preset.id, direction: -1)
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.borderless)
+                                .disabled(idx == 0)
+                                .help("上へ移動")
+
+                                Button {
+                                    store.moveStationPreset(id: preset.id, direction: 1)
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.borderless)
+                                .disabled(idx >= store.stationPresets.count - 1)
+                                .help("下へ移動")
+                            }
                             Button("編集") { loadForEdit(preset) }
                                 .controlSize(.small)
                             Button("削除", role: .destructive) {
@@ -186,6 +213,9 @@ public struct StationPresetEditorSheet: View {
                         }
                         .padding(.vertical, 2)
                     }
+                    .onMove { source, destination in
+                        store.moveStationPresets(fromOffsets: source, toOffset: destination)
+                    }
                 }
                 .listStyle(.inset)
             }
@@ -193,7 +223,7 @@ public struct StationPresetEditorSheet: View {
             Divider()
 
             HStack {
-                Text("登録数: \(store.stationPresets.count) 件")
+                Text("登録数: \(store.stationPresets.count) 件（ドラッグまたは ↑↓ ボタンで並び替え可）")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()

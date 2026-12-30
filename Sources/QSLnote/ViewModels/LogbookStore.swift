@@ -330,6 +330,21 @@ public final class LogbookStore {
         persistStationPresets(list, status: "運用プリセットを削除しました。")
     }
 
+    public func moveStationPresets(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var list = stationPresets
+        list.move(fromOffsets: source, toOffset: destination)
+        persistStationPresets(list, status: "運用プリセットの並び順を更新しました。")
+    }
+
+    public func moveStationPreset(id: UUID, direction: Int) {
+        var list = stationPresets
+        guard let idx = list.firstIndex(where: { $0.id == id }) else { return }
+        let target = idx + direction
+        guard (0..<list.count).contains(target) else { return }
+        list.swapAt(idx, target)
+        persistStationPresets(list, status: "運用プリセットの並び順を更新しました。")
+    }
+
     private func persistStationPresets(_ list: [StationPreset], status: String) {
         do {
             try database.saveStationPresets(list)

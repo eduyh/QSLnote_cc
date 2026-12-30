@@ -245,7 +245,7 @@ public struct PhoneticCheatSheetPanel: View {
 private struct CompactCWDecoderPanelContent: View {
     @Bindable var cwService: CWDecoderAudioService
     let onCopyText: ((String, String) -> Void)?
-    @ViewState private var showMorseReference: Bool = false
+    @ViewState private var showMorseReference: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

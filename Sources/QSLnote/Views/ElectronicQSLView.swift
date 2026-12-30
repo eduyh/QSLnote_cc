@@ -8,6 +8,7 @@ public struct ElectronicQSLView: View {
     @ViewState private var selectedTab: Int = 0
     @ViewState private var service: ElectronicQSLServiceType = .eqsl
     @ViewState private var showQueuedOnly: Bool = true
+    @ViewState private var selectedMyCallFilter: String = "すべて"
     @ViewState private var selectedIssueIDs: Set<UUID> = []
     @ViewState private var confirmToleranceMinutes: Double = 30
     @ViewState private var loadedFilename: String = ""
@@ -17,11 +18,33 @@ public struct ElectronicQSLView: View {
         self.store = store
     }
 
-    private var unissuedList: [QSORecord] {
+    private func effectiveMyCallsign(_ qso: QSORecord) -> String {
+        let own = qso.myCallsign.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !own.isEmpty { return own }
+        return store.stationProfile.myCallsign.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    private func effectiveMyGridSquare(_ qso: QSORecord) -> String {
+        let own = qso.myGridSquare.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !own.isEmpty { return own }
+        return store.stationProfile.myGridSquare.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    private var baseUnissuedList: [QSORecord] {
         if showQueuedOnly {
             return ElectronicQSLService.queuedQSOs(from: store.qsos, service: service)
         }
         return ElectronicQSLService.unissuedQSOs(from: store.qsos, service: service)
+    }
+
+    private var availableMyCallsigns: [String] {
+        let calls = Set(baseUnissuedList.map { effectiveMyCallsign($0) }.filter { !$0.isEmpty })
+        return ["すべて"] + calls.sorted()
+    }
+
+    private var unissuedList: [QSORecord] {
+        guard selectedMyCallFilter != "すべて" else { return baseUnissuedList }
+        return baseUnissuedList.filter { effectiveMyCallsign($0) == selectedMyCallFilter }
     }
 
     public var body: some View {
@@ -41,6 +64,7 @@ public struct ElectronicQSLView: View {
                 }
                 .frame(width: 220)
                 .onChange(of: service) { _, _ in
+                    selectedMyCallFilter = "すべて"
                     selectedIssueIDs = Set(unissuedList.map(\.id))
                     confirmationAnalysis = nil
                     loadedFilename = ""
@@ -67,16 +91,38 @@ public struct ElectronicQSLView: View {
     }
 
     private var issuanceView: some View {
-        VStack(spacing: 0) {
-            HStack {
+        let selectedTargets = unissuedList.filter { selectedIssueIDs.contains($0.id) }
+        let missingMyCallCount = selectedTargets.filter { effectiveMyCallsign($0).isEmpty }.count
+        let missingMyGLCount = selectedTargets.filter { effectiveMyGridSquare($0).isEmpty }.count
+        let distinctSelectedMyCalls = Set(selectedTargets.map { effectiveMyCallsign($0) }.filter { !$0.isEmpty }).sorted()
+        let showMixedCallWarning = (service == .eqsl && distinctSelectedMyCalls.count > 1)
+        let hasWarning = missingMyCallCount > 0 || missingMyGLCount > 0 || showMixedCallWarning
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 10) {
                 Text("\(service.displayName) 対象交信: \(unissuedList.count)件")
                     .font(.headline)
                 Toggle("送信予定 (予) のみ表示", isOn: $showQueuedOnly)
                     .toggleStyle(.checkbox)
                     .font(.caption)
                     .onChange(of: showQueuedOnly) { _, _ in
+                        if !availableMyCallsigns.contains(selectedMyCallFilter) {
+                            selectedMyCallFilter = "すべて"
+                        }
                         selectedIssueIDs = Set(unissuedList.map(\.id))
                     }
+                if availableMyCallsigns.count > 2 {
+                    Picker("自局コール", selection: $selectedMyCallFilter) {
+                        ForEach(availableMyCallsigns, id: \.self) { call in
+                            Text(call).tag(call)
+                        }
+                    }
+                    .frame(width: 190)
+                    .controlSize(.small)
+                    .onChange(of: selectedMyCallFilter) { _, _ in
+                        selectedIssueIDs = Set(unissuedList.map(\.id))
+                    }
+                }
                 Spacer()
                 Button("すべて選択") {
                     selectedIssueIDs = Set(unissuedList.map(\.id))
@@ -96,6 +142,33 @@ public struct ElectronicQSLView: View {
             }
             .padding()
 
+            if hasWarning {
+                VStack(alignment: .leading, spacing: 3) {
+                    if missingMyCallCount > 0 || missingMyGLCount > 0 {
+                        let parts = [
+                            missingMyCallCount > 0 ? "自局コール未設定: \(missingMyCallCount)件" : nil,
+                            missingMyGLCount > 0 ? "自局GL未設定: \(missingMyGLCount)件" : nil
+                        ].compactMap { $0 }.joined(separator: " / ")
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text("選択中のQSOに未設定項目があります（\(parts)）。各行の編集ボタンまたは「自局設定」で入力してください。")
+                                .font(.caption)
+                        }
+                    }
+                    if showMixedCallWarning {
+                        HStack(spacing: 6) {
+                            Image(systemName: "info.circle.fill").foregroundStyle(.orange)
+                            Text("自局コールが複数混在しています (\(distinctSelectedMyCalls.joined(separator: ", "))) — eQSLではコールサイン/QTH Nickname別に出力してください。")
+                                .font(.caption)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Color.orange.opacity(0.14))
+            }
+
             Divider()
 
             if unissuedList.isEmpty {
@@ -112,7 +185,7 @@ public struct ElectronicQSLView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Table(unissuedList) {
-                    TableColumn("選択") { qso in
+                    TableColumn("選択") { (qso: QSORecord) in
                         Toggle("", isOn: Binding(
                             get: { selectedIssueIDs.contains(qso.id) },
                             set: { on in
@@ -122,37 +195,96 @@ public struct ElectronicQSLView: View {
                         .labelsHidden()
                         .toggleStyle(.checkbox)
                     }
-                    .width(44)
+                    .width(40)
 
-                    TableColumn("日時 (\(store.stationProfile.displayTimezone.shortLabel))") { qso in
+                    TableColumn("日時 (\(store.stationProfile.displayTimezone.shortLabel))") { (qso: QSORecord) in
                         Text(RadioHelpers.formatDateTime(qso.qsoDateTime, timezone: store.stationProfile.displayTimezone))
                             .font(.system(.caption, design: .monospaced))
+                            .lineLimit(1)
                     }
-                    .width(min: 120, ideal: 130)
+                    .width(min: 112, ideal: 124)
 
-                    TableColumn("コールサイン") { qso in
+                    TableColumn("相手コール") { (qso: QSORecord) in
                         Text(qso.callsign)
-                            .font(.system(.body, design: .monospaced).bold())
+                            .font(.system(.callout, design: .monospaced).bold())
+                            .lineLimit(1)
                     }
-                    .width(min: 100, ideal: 120)
+                    .width(min: 86, ideal: 102)
 
-                    TableColumn("バンド / モード") { qso in
+                    TableColumn("自局コール") { (qso: QSORecord) in
+                        let hasOwn = !qso.myCallsign.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        let effective = effectiveMyCallsign(qso)
+                        if effective.isEmpty {
+                            Text("未設定")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.orange)
+                        } else {
+                            Text(effective)
+                                .font(.system(.caption, design: .monospaced).bold())
+                                .foregroundStyle(hasOwn ? .primary : .secondary)
+                                .lineLimit(1)
+                                .help(hasOwn ? "QSO個別の自局コール (STATION_CALLSIGN)" : "自局設定から引き継ぎ (STATION_CALLSIGN)")
+                        }
+                    }
+                    .width(min: 86, ideal: 104)
+
+                    TableColumn("自局GL") { (qso: QSORecord) in
+                        let hasOwn = !qso.myGridSquare.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        let effective = effectiveMyGridSquare(qso)
+                        if effective.isEmpty {
+                            Text("未設定")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.orange)
+                        } else {
+                            Text(effective)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(hasOwn ? .primary : .secondary)
+                                .lineLimit(1)
+                                .help(hasOwn ? "QSO個別の自局GL (MY_GRIDSQUARE)" : "自局設定から引き継ぎ (MY_GRIDSQUARE)")
+                        }
+                    }
+                    .width(min: 62, ideal: 72)
+
+                    TableColumn("バンド / モード") { (qso: QSORecord) in
                         Text("\(qso.band) \(qso.displayMode)")
                             .font(.caption)
+                            .lineLimit(1)
                     }
-                    .width(min: 95, ideal: 110)
+                    .width(min: 82, ideal: 94)
 
-                    TableColumn("RST") { qso in
-                        Text("\(qso.rstSent) / \(qso.rstRcvd)")
+                    TableColumn("RST") { (qso: QSORecord) in
+                        Text("\(qso.rstSent)/\(qso.rstRcvd)")
                             .font(.system(.caption, design: .monospaced))
+                            .lineLimit(1)
                     }
-                    .width(min: 70, ideal: 80)
+                    .width(min: 58, ideal: 68)
 
-                    TableColumn("QTH / 備考") { qso in
+                    TableColumn("相手GL") { (qso: QSORecord) in
+                        let gl = qso.gridSquare.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        Text(gl.isEmpty ? "—" : gl)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(gl.isEmpty ? .tertiary : .primary)
+                            .lineLimit(1)
+                    }
+                    .width(min: 60, ideal: 70)
+
+                    TableColumn("QTH / 備考") { (qso: QSORecord) in
                         Text([qso.qth, qso.remarks].filter { !$0.isEmpty }.joined(separator: " • "))
                             .font(.caption)
                             .lineLimit(1)
                     }
+                    .width(min: 100, ideal: 150)
+
+                    TableColumn("編集") { (qso: QSORecord) in
+                        Button {
+                            store.editingQSO = qso
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("この交信を編集")
+                    }
+                    .width(42)
                 }
             }
         }
