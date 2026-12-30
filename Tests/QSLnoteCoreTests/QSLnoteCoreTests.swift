@@ -6,7 +6,7 @@ import SQLite3
 import Testing
 @testable import QSLnoteCore
 
-@Suite("QSLnoteCore Tests")
+@Suite("QSLnoteCore Tests", .serialized)
 struct QSLnoteCoreTests {
 
     @Test("Frequency to band detection and mode defaults")
@@ -1456,5 +1456,249 @@ struct QSLnoteCoreTests {
         try Data("new-db".utf8).write(to: migratedDB)
         AppStoragePaths.migrateLegacyDataIfNeeded(from: legacyDir, to: targetDir)
         #expect((try Data(contentsOf: migratedDB)) == Data("new-db".utf8))
+    }
+
+    @Test("AwardReferenceCatalog parses CSV lines with quotes, commas, and CRLF")
+    func awardCSVLineParsing() {
+        let line = "\"JP-0001\",\"Park, \"\"Test\"\" Name\",\"1\",\"339\",\"JP-TK\",\"35.68\",\"139.76\",\"PM95vq\"\r"[...]
+        let cols = AwardReferenceCatalog.parseCSVLine(line)
+        #expect(cols.count == 8)
+        #expect(cols[0] == "JP-0001")
+        #expect(cols[1] == "Park, \"Test\" Name")
+        #expect(cols[7] == "PM95vq")
+    }
+
+    @Test("AwardReferenceCatalog parses POTA all_parks_ext.csv with active filtering and grid fallback")
+    func parsePOTACSVTest() {
+        let csv = """
+        "reference","name","active","entityId","locationDesc","latitude","longitude","grid"\r
+        "JP-0001","Active Park, East","1","339","JP-13","35.6812","139.7671",""\r
+        "JP-0002","Inactive Park","0","339","JP-13","35.6800","139.7600","PM95vq"\r
+        "JP-0003","Zero Coord","1","339","JP-13","0","0",""\r
+        "JP-0004","Kansai Park","1","339","JP-27","34.6937","135.5023","PM74sq"\r
+        """
+        let activeOnly = AwardReferenceCatalog.parsePOTACSV(csv, activeOnly: true)
+        #expect(activeOnly.count == 2)
+        #expect(activeOnly[0].reference == "JP-0001")
+        #expect(activeOnly[0].name == "Active Park, East")
+        #expect(activeOnly[0].gridSquare.count == 6)
+        #expect(activeOnly[0].primaryWebURL?.absoluteString == "https://pota.app/#/park/JP-0001")
+        #expect(activeOnly[0].secondaryWebURL == nil)
+
+        let includeInactive = AwardReferenceCatalog.parsePOTACSV(csv, activeOnly: false)
+        #expect(includeInactive.count == 3)
+        #expect(includeInactive.contains(where: { $0.reference == "JP-0002" && !$0.isActive }))
+    }
+
+    @Test("AwardReferenceCatalog parses SOTA summitslist.csv skipping banner and handling Longitude before Latitude")
+    func parseSOTACSVTest() {
+        let csv = """
+        SOTA Summits List (Date=30/12/2026)
+        SummitCode,AssociationName,RegionName,SummitName,AltM,AltFt,GridRef1,GridRef2,Longitude,Latitude,Points,BonusPoints,ValidFrom,ValidTo,ActivationCount,ActivationDate,ActivationCall
+        JA/TK-001,Japan,Tokyo,"Mt. Takao",599,1965,139.2437,35.6251,139.2437,35.6251,2,3,01/01/2015,31/12/2099,120,01/12/2026,JA1TEST
+        JA/TK-099,Japan,Japan,"Expired Peak",500,1640,139.2000,35.6000,139.2000,35.6000,1,0,01/01/2015,31/12/2020,1,01/01/2016,JA1TEST
+        """
+        let refDate = RadioHelpers.parseADIFDateUTC("20261230")!
+        let activeOnly = AwardReferenceCatalog.parseSOTACSV(csv, activeOnly: true, referenceDate: refDate)
+        #expect(activeOnly.count == 1)
+        let takao = activeOnly[0]
+        #expect(takao.reference == "JA/TK-001")
+        #expect(takao.region == "Japan / Tokyo")
+        #expect(abs(takao.latitude - 35.6251) < 0.0001)
+        #expect(abs(takao.longitude - 139.2437) < 0.0001)
+        #expect(takao.altitudeMeters == 599)
+        #expect(takao.points == 2)
+        #expect(takao.bonusPoints == 3)
+        #expect(takao.primaryWebURL?.absoluteString == "https://sotl.as/summits/JA/TK-001")
+        #expect(takao.secondaryWebURL?.absoluteString == "https://www.sotadata.org.uk/en/summit/JA/TK-001")
+
+        let all = AwardReferenceCatalog.parseSOTACSV(csv, activeOnly: false, referenceDate: refDate)
+        #expect(all.count == 2)
+        #expect(all[1].region == "Japan")
+        #expect(all[1].isActive == false)
+    }
+
+    @Test("AwardReferenceCatalog.findNearby filters by radius, program, and keyword and sorts by distance")
+    func findNearbyAwardsTest() {
+        let items = [
+            AwardReferenceItem(program: .pota, reference: "JP-0001", name: "Tokyo Central Park", region: "JP-13", latitude: 35.6812, longitude: 139.7671),
+            AwardReferenceItem(program: .sota, reference: "JA/TK-001", name: "Mt. Takao", region: "Japan / Tokyo", latitude: 35.6251, longitude: 139.2437, altitudeMeters: 599, points: 2),
+            AwardReferenceItem(program: .pota, reference: "JP-0004", name: "Osaka Castle Park", region: "JP-27", latitude: 34.6873, longitude: 135.5262)
+        ]
+
+        let nearTokyo = AwardReferenceCatalog.findNearby(
+            items: items,
+            latitude: 35.6812,
+            longitude: 139.7671,
+            radiusKm: 60
+        )
+        #expect(nearTokyo.map(\.item.reference) == ["JP-0001", "JA/TK-001"])
+        #expect(nearTokyo[0].distanceKm < 0.1)
+        #expect(nearTokyo[1].distanceKm > 40 && nearTokyo[1].distanceKm < 60)
+
+        let sotaOnly = AwardReferenceCatalog.findNearby(
+            items: items,
+            latitude: 35.6812,
+            longitude: 139.7671,
+            radiusKm: 100,
+            programFilter: .sota
+        )
+        #expect(sotaOnly.map(\.item.reference) == ["JA/TK-001"])
+
+        let keywordUnlimited = AwardReferenceCatalog.findNearby(
+            items: items,
+            latitude: 35.6812,
+            longitude: 139.7671,
+            radiusKm: nil,
+            searchQuery: "osaka"
+        )
+        #expect(keywordUnlimited.map(\.item.reference) == ["JP-0004"])
+    }
+
+    @Test("JCCJCGResolver parses official JARL JCC/KU/JCG lists and supports runtime install/reset")
+    func parseAndInstallJARLListsTest() {
+        let jccSample = """
+        ＪＣＣリスト 2019.5.1現在
+        北海道 01
+          0101    Sapporo             札幌
+        * 0199    OldCity             旧市      "Jan.1,2000"
+        東 京  10
+          100113  Shibuya             渋谷
+        静岡 18
+          1802    Hamamatsu           浜松
+        """
+        let kuSample = """
+        浜松市(1802)
+        180201※Naka            中        2023年12月31日以前
+        180208  Chuo　　　　　　中央
+        180209  Hamana　　　　　浜名
+        """
+        let jcgSample = """
+        北海道  01
+          01006   Abuta(Shiribeshi)   虻田(後志)
+                  Nisekocho           ニセコ町
+        * 01004   Atsuta              厚田       "Sep.30,2005"
+                  IgnoredTown         無視町
+        東  京  10
+          10002   Nishitama           西多摩
+                  Okutamamachi        奥多摩町
+        """
+        let parsed = JCCJCGResolver.parseJARLLists(jccText: jccSample, kuText: kuSample, jcgText: jcgSample)
+        #expect(parsed.jccByPrefAndCity["北海道|札幌"] == "0101")
+        #expect(parsed.jccByPrefAndCity["東京|渋谷"] == "100113")
+        #expect(parsed.jccByPrefAndCity["北海道|旧市"] == nil)
+        #expect(parsed.kuByCityAndWard["浜松|中央"] == "180208")
+        #expect(parsed.kuByCityAndWard["浜松|中"] == nil)
+        #expect(parsed.jcgByPrefAndGun["北海道|虻田"] == nil)
+        #expect(parsed.jcgByPrefAndTown["北海道|ニセコ町"] == "01006")
+        #expect(parsed.jcgByPrefAndTown["北海道|無視町"] == nil)
+        #expect(parsed.jcgByPrefAndGun["東京|西多摩"] == "10002")
+        #expect(parsed.jcgByPrefAndTown["東京|奥多摩町"] == "10002")
+
+        // Runtime install & restore
+        let originalCount = JCCJCGResolver.builtInCounts.cities
+        JCCJCGResolver.installDownloadedDataset(parsed)
+        defer { JCCJCGResolver.installDownloadedDataset(nil) }
+        #expect(JCCJCGResolver.isUsingDownloadedDataset == true)
+        #expect(JCCJCGResolver.builtInCounts.cities == 3)
+        #expect(JCCJCGResolver.resolve(prefecture: "静岡県", locality: "浜松市中央区", subAdministrativeArea: nil) == "JCC 180208")
+        JCCJCGResolver.installDownloadedDataset(nil)
+        #expect(JCCJCGResolver.isUsingDownloadedDataset == false)
+        #expect(JCCJCGResolver.builtInCounts.cities == originalCount)
+    }
+
+    @Test("LogbookAnalytics computes period KPIs, rankings, POTA/SOTA validity, awards, and contests")
+    func logbookAnalyticsComprehensiveTest() {
+        let refDate = RadioHelpers.parseADIFDateUTC("20261230", timeStr: "060000")! // Wed 2026-12-30 15:00 JST
+        let sameDayEarlier = refDate.addingTimeInterval(-3600)
+        let lastMonth = RadioHelpers.parseADIFDateUTC("20261115", timeStr: "020000")!
+        let lastYear = RadioHelpers.parseADIFDateUTC("20251220", timeStr: "020000")!
+
+        var qsos: [QSORecord] = []
+        // 10 QSOs on same UTC day from JP-0001 (valid POTA activation) & 4 from JA/TK-001 (valid SOTA)
+        for i in 0..<10 {
+            qsos.append(QSORecord(
+                callsign: i < 3 ? "JA1*AA/P" : "JA\(i % 9)*BB",
+                qsoDateTime: sameDayEarlier.addingTimeInterval(Double(i * 60)),
+                band: i < 5 ? "70cm" : "40m",
+                mode: i < 5 ? "FM" : "CW",
+                qth: i == 0 ? "東京都渋谷区" : "京都府京都市",
+                gridSquare: i == 0 ? "PM95vq" : "PM75ta",
+                jccJcg: i == 0 ? "JCC 100113" : "JCC 2201",
+                myPotaRef: "JP-0001",
+                theirPotaRef: i == 0 ? "JP-0004" : "",
+                sotaRef: i == 1 ? "JA/YN-001" : "",
+                mySotaRef: i < 4 ? "JA/TK-001" : "",
+                contestId: i < 3 ? "TEST-2026" : "",
+                srxString: i == 0 ? "10" : (i == 1 ? "22" : "10"),
+                dxcc: i == 9 ? "291" : "339",
+                country: i == 9 ? "USA" : "Japan",
+                continent: i == 9 ? "NA" : "AS",
+                ituZone: i == 9 ? "06" : "45",
+                cqZone: i == 9 ? "03" : "25",
+                iota: i == 0 ? "AS-007" : "",
+                satName: i == 2 ? "SO-50" : "",
+                otherAward: i == 0 ? "WCA JA-0100" : "",
+                paperQslRcvd: i == 0,
+                eqslRcvd: i == 1,
+                lotwRcvd: i == 2
+            ))
+        }
+        // Extra QSOs for month/year/all checks
+        qsos.append(QSORecord(callsign: "W6*BC", qsoDateTime: lastMonth, band: "20m", mode: "FT8", dxcc: "291", country: "USA", continent: "NA"))
+        qsos.append(QSORecord(callsign: "VK2*DE", qsoDateTime: lastYear, band: "15m", mode: "FT8", dxcc: "150", country: "Australia", continent: "OC"))
+
+        let catalog: [String: AwardReferenceItem] = [
+            "sota:JA/TK-001": AwardReferenceItem(program: .sota, reference: "JA/TK-001", name: "Mt. Takao", region: "Japan / Tokyo", latitude: 35.6251, longitude: 139.2437, altitudeMeters: 599, points: 2),
+            "sota:JA/YN-001": AwardReferenceItem(program: .sota, reference: "JA/YN-001", name: "Mt. Fuji", region: "Japan / Yamanashi", latitude: 35.3606, longitude: 138.7274, altitudeMeters: 3776, points: 10)
+        ]
+
+        let report = LogbookAnalytics.compute(
+            qsos: qsos,
+            filter: AnalyticsFilter(period: .all, cfmCriteria: .any, timezone: .jst, referenceDate: refDate),
+            awardCatalogByKey: catalog
+        )
+
+        #expect(report.overview.thisWeekQSOs == 10)
+        #expect(report.overview.thisMonthQSOs == 10)
+        #expect(report.overview.thisYearQSOs == 11)
+        #expect(report.overview.filteredTotalQSOs == 12)
+        #expect(report.overview.topCallsigns.first?.callsign == "JA1*AA")
+        #expect(report.overview.topCallsigns.first?.qsoCount == 3)
+        #expect(LogbookAnalytics.extractPrefix(forCallsign: "7K1*AA/P") == "7K1")
+        #expect(LogbookAnalytics.extractPrefix(forCallsign: "W6*BC") == "W6")
+
+        // Prefecture collision check: 東京都 must not count as 京都府
+        let tokyoOnly = QSORecord(callsign: "JA1*ZZ", qth: "東京都八王子市", jccJcg: "")
+        #expect(LogbookAnalytics.extractPrefectureCode(from: tokyoOnly) == "10")
+
+        // POTA / SOTA validity & points enrichment
+        #expect(report.potaSota.potaValidActivationCount == 1)
+        #expect(report.potaSota.potaP2PCount == 1)
+        #expect(report.potaSota.sotaValidActivationCount == 1)
+        #expect(report.potaSota.sotaActivatorPointsTotal == 2)
+        #expect(report.potaSota.sotaChaserPointsTotal == 10)
+        #expect(report.potaSota.sotaS2SCount == 1)
+        #expect(report.potaSota.otherAwardRows.count == 1)
+
+        // Domestic / DX
+        #expect(report.domestic.wajaWorkedCount == 2)
+        #expect(report.domestic.jccWorkedCount == 2)
+        #expect(report.domestic.jccConfirmedCount == 2)
+        #expect(report.dx.wacWorkedCount == 3)
+        #expect(report.dx.iotaWorkedCount == 1)
+        #expect(report.dx.satelliteQSOs == 1)
+
+        // Contest summary & CSV export
+        #expect(report.contests.count == 1)
+        let contest = report.contests[0]
+        #expect(contest.contestId == "TEST-2026")
+        #expect(contest.totalQSOs == 3)
+        #expect(contest.duplicateCount == 2) // 3x JA1*AA on 70cm FM
+        #expect(contest.multiplierCount == 2) // "10" and "22"
+
+        let csv = LogbookAnalytics.exportContestCSV(qsos: Array(qsos.prefix(3)), timezone: .jst)
+        #expect(csv.contains("ContestID"))
+        #expect(csv.contains("TEST-2026"))
     }
 }

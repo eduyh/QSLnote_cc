@@ -7,6 +7,7 @@ import QSLnoteCore
 public enum AppSection: String, CaseIterable, Identifiable {
     case qsoEntry
     case logbook
+    case analytics
     case qslStudio
     case electronicQSL
     case importExport
@@ -19,9 +20,10 @@ public enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .qsoEntry: return "ログ入力"
         case .logbook: return "交信ログ一覧"
+        case .analytics: return "アワード・集計"
         case .qslStudio: return "QSLカード作成・印刷"
         case .electronicQSL: return "電子QSL管理"
-        case .importExport: return "iPhone合流・ADIF"
+        case .importExport: return "インポート・エクスポート"
         case .utilities: return "便利ツール"
         case .settings: return "自局設定"
         }
@@ -31,9 +33,10 @@ public enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .qsoEntry: return "square.and.pencil"
         case .logbook: return "list.bullet.rectangle"
+        case .analytics: return "chart.bar.doc.horizontal"
         case .qslStudio: return "printer.filled.and.paper"
         case .electronicQSL: return "paperplane.circle"
-        case .importExport: return "arrow.triangle.merge"
+        case .importExport: return "arrow.up.arrow.down.circle"
         case .utilities: return "wrench.and.screwdriver"
         case .settings: return "gearshape"
         }
@@ -44,11 +47,15 @@ public struct PendingStationLocation: Equatable, Sendable {
     public let gridSquare: String
     public let qth: String
     public let jccJcg: String
+    public let potaRef: String
+    public let sotaRef: String
 
-    public init(gridSquare: String, qth: String, jccJcg: String) {
+    public init(gridSquare: String, qth: String, jccJcg: String, potaRef: String = "", sotaRef: String = "") {
         self.gridSquare = gridSquare
         self.qth = qth
         self.jccJcg = jccJcg
+        self.potaRef = potaRef
+        self.sotaRef = sotaRef
     }
 }
 
@@ -98,6 +105,8 @@ public final class LogbookStore {
     public var jccJcgOverrides: [JCCJCGOverride] = []
     public var customBands: [RadioHelpers.BandDefinition] = []
     public var integrityReport: DatabaseIntegrityReport?
+    public let awardCatalogService = AwardCatalogService()
+    public let jarlJCCUpdateService = JARLJCCUpdateService()
 
     public var effectiveBands: [RadioHelpers.BandDefinition] {
         customBands.isEmpty ? RadioHelpers.bands : customBands
@@ -207,6 +216,7 @@ public final class LogbookStore {
                 self.errorMessage = "データベース起動エラー: \(error.localizedDescription)"
             }
         }
+        jarlJCCUpdateService.loadCachedDatasetIfNeeded()
         reloadAll()
     }
 
@@ -378,7 +388,7 @@ public final class LogbookStore {
 
             if !query.isEmpty {
                 let haystack = [
-                    q.callsign, q.operatorName, q.qth, q.jccJcg, q.gridSquare,
+                    q.callsign, q.myCallsign, q.operatorName, q.qth, q.jccJcg, q.gridSquare,
                     q.theirPotaRef, q.myPotaRef, q.sotaRef, q.mySotaRef,
                     q.contestId, q.dxcc, q.country, q.otherAward, q.continent, q.iota, q.state, q.satName,
                     q.theirRig, q.qslMessage,

@@ -97,6 +97,8 @@ public struct MainView: View {
                         QSOEntryView(store: store)
                     case .logbook:
                         LogbookView(store: store)
+                    case .analytics:
+                        AnalyticsAwardsView(store: store)
                     case .qslStudio:
                         QSLCardStudioView(store: store)
                     case .electronicQSL:
@@ -138,7 +140,7 @@ public struct MainView: View {
                                 Image(systemName: "square.and.arrow.down.fill")
                                     .font(.largeTitle)
                                     .foregroundStyle(Color.accentColor)
-                                Text("ADIFファイル (.adi / .adif) をドロップしてiPhoneログと合流")
+                                Text("ADIFファイル (.adi / .adif) をドロップしてインポート")
                                     .font(.headline)
                             }
                         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import QSLnoteCore
 
 public struct QSOEntryView: View {
@@ -156,6 +157,7 @@ public struct QSOEntryView: View {
     @ViewState private var isPresentingSavePresetPopover: Bool = false
     @ViewState private var newPresetName: String = ""
     @ViewState private var activePhoneticSheet: PhoneticCheatSheetMode? = nil
+    @ViewState private var cwService = CWDecoderAudioService()
 
     public init(store: LogbookStore) {
         self.store = store
@@ -201,12 +203,21 @@ public struct QSOEntryView: View {
                     mode: sheetMode,
                     partnerCallsign: callsign,
                     myCallsign: myCallsign,
+                    cwService: cwService,
                     onSelectMode: { activePhoneticSheet = $0 },
-                    onClose: { activePhoneticSheet = nil }
+                    onClose: {
+                        cwService.stop()
+                        activePhoneticSheet = nil
+                    },
+                    onCopyText: { text, label in
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        store.showStatus("\(label) をクリップボードにコピーしました。")
+                    }
                 )
                 .frame(
-                    minWidth: sheetMode == .japanese ? 300 : 240,
-                    idealWidth: sheetMode == .japanese ? 345 : 265,
+                    minWidth: sheetMode == .cw ? 310 : (sheetMode == .japanese ? 300 : 240),
+                    idealWidth: sheetMode == .cw ? 360 : (sheetMode == .japanese ? 345 : 265),
                     maxWidth: 460,
                     maxHeight: .infinity
                 )
@@ -215,6 +226,9 @@ public struct QSOEntryView: View {
         }
         .navigationTitle("ログ入力")
         .background(Color(nsColor: .windowBackgroundColor))
+        .onDisappear {
+            cwService.stop()
+        }
         .sheet(isPresented: $isPresentingPresetManager) {
             StationPresetEditorSheet(store: store)
         }
@@ -640,6 +654,7 @@ public struct QSOEntryView: View {
                     HStack(spacing: 4) {
                         phoneticToggleButton(.english)
                         phoneticToggleButton(.japanese)
+                        phoneticToggleButton(.cw)
                     }
                     .fixedSize()
                 }
@@ -1600,8 +1615,14 @@ public struct QSOEntryView: View {
             gl: loc.gridSquare.isEmpty ? nil : loc.gridSquare.uppercased(),
             qth: loc.qth.isEmpty ? nil : loc.qth
         )
-        let summary = [loc.gridSquare, loc.qth, loc.jccJcg].filter { !$0.isEmpty }.joined(separator: " / ")
-        store.showStatus("地図から自局位置を反映しました (\(summary))。")
+        if !loc.potaRef.isEmpty {
+            myPotaRef = loc.potaRef.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        }
+        if !loc.sotaRef.isEmpty {
+            mySotaRef = loc.sotaRef.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        }
+        let summary = [loc.gridSquare, loc.qth, loc.jccJcg, loc.potaRef, loc.sotaRef].filter { !$0.isEmpty }.joined(separator: " / ")
+        store.showStatus("便利ツールから自局位置を反映しました (\(summary))。")
     }
 
     private func fetchCurrentLocation() {
@@ -1950,32 +1971,48 @@ public struct QSOEntryView: View {
     private func phoneticToggleButton(_ target: PhoneticCheatSheetMode) -> some View {
         let isActive = (activePhoneticSheet == target)
         return Button {
-            activePhoneticSheet = isActive ? nil : target
+            if isActive {
+                if target == .cw {
+                    cwService.stop()
+                }
+                activePhoneticSheet = nil
+            } else {
+                activePhoneticSheet = target
+            }
         } label: {
-            Text(target.rawValue)
-                .font(.caption2.bold())
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(
-                    isActive ? Color.accentColor : Color(nsColor: .controlBackgroundColor),
-                    in: RoundedRectangle(cornerRadius: 5)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(
-                            isActive ? Color.accentColor : Color.primary.opacity(0.45),
-                            lineWidth: 0.8
-                        )
-                )
-                .foregroundStyle(isActive ? Color.white : Color.primary)
+            HStack(spacing: 3) {
+                if target == .cw && cwService.isRunning {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 6, height: 6)
+                }
+                Text(target.rawValue)
+                    .font(.caption2.bold())
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                isActive ? Color.accentColor : Color(nsColor: .controlBackgroundColor),
+                in: RoundedRectangle(cornerRadius: 5)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(
+                        isActive ? Color.accentColor : Color.primary.opacity(0.45),
+                        lineWidth: 0.8
+                    )
+            )
+            .foregroundStyle(isActive ? Color.white : Color.primary)
         }
         .buttonStyle(.plain)
         .focusable(false)
-        .help(
-            target == .english
-                ? "右サイドに欧文フォネティックのカンペを表示/非表示"
-                : "右サイドに和文通話表のカンペを表示/非表示"
-        )
+        .help({
+            switch target {
+            case .english: return "右サイドに欧文フォネティックのカンペを表示/非表示"
+            case .japanese: return "右サイドに和文通話表のカンペを表示/非表示"
+            case .cw: return "右サイドにマイク入力CW（モールス）デコーダを表示/非表示"
+            }
+        }())
     }
 
     // MARK: - Bidirectional Location Auto-Fill Helpers

@@ -137,6 +137,12 @@ public enum AppStoragePaths {
         return dir
     }
 
+    public static var awardCacheDirectory: URL {
+        let dir = appSupportDirectory.appendingPathComponent("AwardCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     public static func copyImageToCardAssets(from sourceURL: URL) throws -> String {
         let ext = sourceURL.pathExtension.isEmpty ? "png" : sourceURL.pathExtension.lowercased()
         let filename = "bg-\(UUID().uuidString).\(ext)"

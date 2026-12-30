@@ -42,7 +42,7 @@ struct QSLnoteApp: App {
 
                 Divider()
 
-                Button("iPhoneログ / ADIFインポート...") {
+                Button("ADIFインポート...") {
                     store.selectedSection = .importExport
                 }
                 .keyboardShortcut("i", modifiers: .command)
@@ -79,6 +79,11 @@ struct QSLnoteApp: App {
                     store.selectedSection = .utilities
                 }
                 .keyboardShortcut("5", modifiers: .command)
+
+                Button("アワード・集計へ移動") {
+                    store.selectedSection = .analytics
+                }
+                .keyboardShortcut("6", modifiers: .command)
             }
         }
     }

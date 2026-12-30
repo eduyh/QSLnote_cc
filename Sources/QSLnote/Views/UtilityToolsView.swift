@@ -23,22 +23,34 @@ public struct UtilityToolsView: View {
     @ViewState private var locationService = CurrentLocationService()
     @ViewState private var didInitializeMap: Bool = false
 
-    // Tab 1: JCC/JCG lookup
+    // Tab 1: POTA / SOTA Nearby Finder
+    private var awardService: AwardCatalogService { store.awardCatalogService }
+    @ViewState private var awardLatitude: Double = 35.681236
+    @ViewState private var awardLongitude: Double = 139.767125
+    @ViewState private var awardOriginLabel: String = "初期位置"
+    @ViewState private var awardGLJumpText: String = ""
+    @ViewState private var awardProgramTag: Int = 0 // 0 = all, 1 = POTA, 2 = SOTA
+    @ViewState private var awardRadiusKm: Double = 50 // 0 = unlimited
+    @ViewState private var awardSearchQuery: String = ""
+    @ViewState private var awardLocating: Bool = false
+    @ViewState private var didInitializeAwardCenter: Bool = false
+
+    // Tab 2: JCC/JCG lookup
     @ViewState private var jccQuery: String = ""
 
-    // Tab 2: Distance / Azimuth / Wavelength
+    // Tab 3: Distance / Azimuth / Wavelength
     @ViewState private var fromGL: String = "PM95vq"
     @ViewState private var toGL: String = "PM74rq"
     @ViewState private var calcFreqText: String = "433.000"
 
-    // Tab 3: Callsign helper & phonetic cheat sheets
+    // Tab 4: Callsign helper & phonetic cheat sheets
     @ViewState private var callsignQuery: String = ""
     @ViewState private var phoneticInputMode: Int = 0 // 0 = 欧文 (ITU), 1 = 和文 (カナ)
     @ViewState private var morseCheatSheetMode: Int = 0 // 0 = 欧文 (ITU), 1 = 和文 (五十音)
     @ViewState private var showMorseCheatSheetInDecoder: Bool = false
     @ViewState private var isPresentingBandPlanEditor: Bool = false
 
-    // Tab 4: Microphone CW Decoder
+    // Tab 5: Microphone CW Decoder
     @ViewState private var cwService = CWDecoderAudioService()
 
     public init(store: LogbookStore) {
@@ -50,13 +62,14 @@ public struct UtilityToolsView: View {
             HStack(spacing: 12) {
                 Picker("ツール", selection: $selectedTab) {
                     Text("地図からGL取得").tag(0)
-                    Text("JCC/JCG 逆引き").tag(1)
-                    Text("距離方位・波長・時計").tag(2)
-                    Text("通話表・コール補助").tag(3)
-                    Text("モールスデコーダ").tag(4)
+                    Text("POTA / SOTA 近傍").tag(1)
+                    Text("JCC/JCG 逆引き").tag(2)
+                    Text("距離方位・波長・時計").tag(3)
+                    Text("通話表・コール補助").tag(4)
+                    Text("モールスデコーダ").tag(5)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 740)
+                .frame(maxWidth: 920)
                 Spacer()
             }
             .padding(.horizontal, 14)
@@ -69,10 +82,12 @@ public struct UtilityToolsView: View {
             case 0:
                 mapGLPickerTab
             case 1:
-                jccLookupTab
+                nearbyAwardsTab
             case 2:
-                calcAndClockTab
+                jccLookupTab
             case 3:
+                calcAndClockTab
+            case 4:
                 callsignHelperTab
             default:
                 cwDecoderTab
@@ -265,6 +280,18 @@ public struct UtilityToolsView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
+
+                            Button {
+                                awardLatitude = mapLatitude
+                                awardLongitude = mapLongitude
+                                awardOriginLabel = "地図ピン (\(currentGL))"
+                                didInitializeAwardCenter = true
+                                selectedTab = 1
+                            } label: {
+                                Label("この地点の近傍 POTA / SOTA を見る", systemImage: "mountain.2")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
                         }
 
                         Text("※ 地図上の任意の場所をクリックするとピンが移動し、その地点の6桁GL・網掛け枠・住所・JCC/JCGを自動算出します。")
@@ -411,7 +438,433 @@ public struct UtilityToolsView: View {
         }
     }
 
-    // MARK: - Tab 1: JCC / JCG Reverse & Forward Lookup
+    // MARK: - Tab 1: POTA / SOTA Nearby Finder & Quick Links
+
+    private var nearbyAwardsTab: some View {
+        let programFilter: AwardProgram? = {
+            switch awardProgramTag {
+            case 1: return .pota
+            case 2: return .sota
+            default: return nil
+            }
+        }()
+        let radiusOpt: Double? = awardRadiusKm > 0 ? awardRadiusKm : nil
+        let results = AwardReferenceCatalog.findNearby(
+            items: awardService.allItems,
+            latitude: awardLatitude,
+            longitude: awardLongitude,
+            radiusKm: radiusOpt,
+            programFilter: programFilter,
+            searchQuery: awardSearchQuery,
+            limit: 200
+        )
+        let centerGL = RadioHelpers.gridSquare(latitude: awardLatitude, longitude: awardLongitude).uppercased()
+        let myGL = store.stationProfile.myGridSquare.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let hasValidMyGL = RadioHelpers.coordinates(forGridSquare: myGL) != nil
+
+        return VStack(spacing: 0) {
+            // Quick-links bar to external POTA / SOTA websites
+            HStack(spacing: 8) {
+                Label("公式・マップサイト", systemImage: "safari")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+
+                awardWebLinkButton("POTA 公式", url: AwardExternalLinks.potaHomeURL, icon: "leaf")
+                awardWebLinkButton("POTA マップ", url: AwardExternalLinks.potaMapURL, icon: "map")
+                Divider().frame(height: 16)
+                awardWebLinkButton("SOTA 公式", url: AwardExternalLinks.sotaHomeURL, icon: "mountain.2")
+                awardWebLinkButton("SOTL.AS マップ", url: AwardExternalLinks.sotlasMapURL, icon: "map.fill")
+                awardWebLinkButton("SOTAdata", url: AwardExternalLinks.sotadataURL, icon: "tablecells")
+
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.bar)
+
+            Divider()
+
+            // Center-point & filter controls
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("基準点:")
+                        .font(.caption.bold())
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        moveAwardCenterToCurrentLocation()
+                    } label: {
+                        if awardLocating {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Label("現在地", systemImage: "location.fill")
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(awardLocating)
+
+                    Button("自局GL") {
+                        if let bounds = RadioHelpers.coordinates(forGridSquare: myGL) {
+                            awardLatitude = bounds.centerLat
+                            awardLongitude = bounds.centerLon
+                            awardOriginLabel = "自局GL (\(myGL))"
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(!hasValidMyGL)
+
+                    Button("地図ピン") {
+                        let pinGL = RadioHelpers.gridSquare(latitude: mapLatitude, longitude: mapLongitude).uppercased()
+                        awardLatitude = mapLatitude
+                        awardLongitude = mapLongitude
+                        awardOriginLabel = "地図ピン (\(pinGL))"
+                    }
+                    .controlSize(.small)
+
+                    TextField("GL移動 (例: PM95tq)", text: $awardGLJumpText)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(width: 130)
+                        .onSubmit { jumpAwardCenterToGL() }
+
+                    Button("移動") { jumpAwardCenterToGL() }
+                        .controlSize(.small)
+                        .disabled(awardGLJumpText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Spacer()
+
+                    Text("\(awardOriginLabel) ・ \(centerGL) (\(String(format: "%.4f, %.4f", awardLatitude, awardLongitude)))")
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 10) {
+                    Picker("種別", selection: $awardProgramTag) {
+                        Text("すべて").tag(0)
+                        Text("POTA").tag(1)
+                        Text("SOTA").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 180)
+
+                    Picker("半径", selection: $awardRadiusKm) {
+                        Text("10 km").tag(10.0)
+                        Text("25 km").tag(25.0)
+                        Text("50 km").tag(50.0)
+                        Text("100 km").tag(100.0)
+                        Text("200 km").tag(200.0)
+                        Text("無制限").tag(0.0)
+                    }
+                    .frame(width: 130)
+
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("番号・名称・地域で検索 (例: JP-0001 / JA/TK / 高尾)", text: $awardSearchQuery)
+                            .textFieldStyle(.plain)
+                        if !awardSearchQuery.isEmpty {
+                            Button { awardSearchQuery = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+
+                    Text("\(results.count) 件表示")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                // Data cache / sync status bar
+                HStack(spacing: 10) {
+                    Text("POTA: \(awardService.potaItems.count)件 (\(formatOptionalDate(awardService.potaUpdatedAt)))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Text("・").font(.caption2).foregroundStyle(.tertiary)
+                    Text("SOTA: \(awardService.sotaItems.count)件 (\(formatOptionalDate(awardService.sotaUpdatedAt)))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    if awardService.isBusy {
+                        ProgressView().controlSize(.mini)
+                    }
+
+                    if let msg = awardService.errorMessage {
+                        Text(msg)
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                            .lineLimit(1)
+                            .help(msg)
+                    } else if let msg = awardService.statusMessage {
+                        Text(msg)
+                            .font(.caption2)
+                            .foregroundStyle(.green)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        Task { await awardService.refreshAll() }
+                    } label: {
+                        Label("リスト取得・更新", systemImage: "arrow.clockwise")
+                    }
+                    .controlSize(.small)
+                    .disabled(awardService.isBusy)
+
+                    Menu("個別更新") {
+                        Button("POTAのみ更新") {
+                            Task { await awardService.refreshPOTA() }
+                        }
+                        Button("SOTAのみ更新") {
+                            Task { await awardService.refreshSOTA() }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .frame(width: 82)
+                    .disabled(awardService.isBusy)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            if !awardService.hasAnyData && !awardService.isBusy {
+                VStack(spacing: 14) {
+                    Spacer()
+                    Image(systemName: "mountain.2.circle")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.secondary)
+                    Text("POTA / SOTA の公式リストがまだローカルに保存されていません")
+                        .font(.headline)
+                    Text("下のボタンから公式CSVをダウンロードして ~/Library/Application Support/QSLnote/AwardCache/ にキャッシュすると、\nオフラインで近傍の公園・山頂を距離順に検索できます。上部のサイトリンクは取得前でも利用できます。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button {
+                        Task { await awardService.refreshAll() }
+                    } label: {
+                        Label("POTA / SOTA 公式リストを取得", systemImage: "arrow.down.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
+            } else {
+                Table(results) {
+                    TableColumn("種別") { (row: NearbyAwardResult) in
+                        Text(row.item.program.displayName)
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                (row.item.program == .pota ? Color.green : Color.orange).opacity(0.16),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(row.item.program == .pota ? .green : .orange)
+                    }
+                    .width(56)
+
+                    TableColumn("番号") { (row: NearbyAwardResult) in
+                        Text(row.item.reference)
+                            .font(.system(.callout, design: .monospaced).bold())
+                            .textSelection(.enabled)
+                    }
+                    .width(min: 92, ideal: 112)
+
+                    TableColumn("名称 / 地域") { (row: NearbyAwardResult) in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.item.name)
+                                .font(.callout)
+                                .lineLimit(1)
+                                .help(row.item.name)
+                            if !row.item.region.isEmpty {
+                                Text(row.item.region)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .width(min: 180, ideal: 260)
+
+                    TableColumn("標高 / Pt") { (row: NearbyAwardResult) in
+                        if row.item.program == .sota {
+                            HStack(spacing: 4) {
+                                Text(row.item.altitudeMeters.map { "\($0)m" } ?? "—")
+                                    .font(.caption.monospacedDigit())
+                                if let pt = row.item.points {
+                                    Text("\(pt)pt")
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(.orange)
+                                }
+                                if let bonus = row.item.bonusPoints, bonus > 0 {
+                                    Text("+\(bonus)")
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(.blue)
+                                        .help("冬季ボーナス +\(bonus)pt")
+                                }
+                            }
+                        } else {
+                            Text("—")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .width(min: 90, ideal: 112)
+
+                    TableColumn("GL") { (row: NearbyAwardResult) in
+                        Text(row.item.gridSquare)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    .width(64)
+
+                    TableColumn("距離 / 方位") { (row: NearbyAwardResult) in
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text(String(format: "%.1f km", row.distanceKm))
+                                .font(.system(.callout, design: .monospaced).bold())
+                            Text(String(format: "%.0f° %@", row.azimuthDeg, row.compassLabel))
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .width(min: 86, ideal: 100)
+
+                    TableColumn("操作") { (row: NearbyAwardResult) in
+                        HStack(spacing: 4) {
+                            if let url = row.item.primaryWebURL {
+                                Button {
+                                    NSWorkspace.shared.open(url)
+                                } label: {
+                                    Image(systemName: "globe")
+                                }
+                                .buttonStyle(.borderless)
+                                .help(row.item.program == .pota ? "POTA公式サイトで開く" : "SOTL.ASで開く")
+                            }
+
+                            if let secondaryURL = row.item.secondaryWebURL {
+                                Button {
+                                    NSWorkspace.shared.open(secondaryURL)
+                                } label: {
+                                    Image(systemName: "arrow.up.right.square")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("SOTAdataで開く")
+                            }
+
+                            Button {
+                                setMapPin(lat: row.item.latitude, lon: row.item.longitude, span: 0.05, moveCamera: true)
+                                selectedTab = 0
+                            } label: {
+                                Image(systemName: "map")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("地図タブで表示")
+
+                            Button {
+                                copyToPasteboard(row.item.reference, label: "\(row.item.program.displayName)番号 (\(row.item.reference))")
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("番号をコピー")
+
+                            Button("自局へ") {
+                                store.pendingStationLocationForEntry = PendingStationLocation(
+                                    gridSquare: row.item.gridSquare,
+                                    qth: "",
+                                    jccJcg: "",
+                                    potaRef: row.item.program == .pota ? row.item.reference : "",
+                                    sotaRef: row.item.program == .sota ? row.item.reference : ""
+                                )
+                                store.selectedSection = .qsoEntry
+                            }
+                            .controlSize(.mini)
+                            .buttonStyle(.bordered)
+                            .help("ログ入力画面の自局GL・\(row.item.program.displayName)欄へ反映")
+                        }
+                    }
+                    .width(min: 165, ideal: 185)
+                }
+            }
+        }
+        .onAppear {
+            if !didInitializeAwardCenter {
+                didInitializeAwardCenter = true
+                if let bounds = RadioHelpers.coordinates(forGridSquare: myGL) {
+                    awardLatitude = bounds.centerLat
+                    awardLongitude = bounds.centerLon
+                    awardOriginLabel = "自局GL (\(myGL))"
+                } else {
+                    let pinGL = RadioHelpers.gridSquare(latitude: mapLatitude, longitude: mapLongitude).uppercased()
+                    awardLatitude = mapLatitude
+                    awardLongitude = mapLongitude
+                    awardOriginLabel = "地図ピン (\(pinGL))"
+                }
+            }
+            awardService.loadFromDiskCacheIfNeeded()
+        }
+    }
+
+    private func awardWebLinkButton(_ title: String, url: URL, icon: String) -> some View {
+        Button {
+            NSWorkspace.shared.open(url)
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .controlSize(.small)
+        .buttonStyle(.bordered)
+        .help(url.absoluteString)
+    }
+
+    private func jumpAwardCenterToGL() {
+        let gl = awardGLJumpText.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let bounds = RadioHelpers.coordinates(forGridSquare: gl) else {
+            store.errorMessage = "グリッドロケーターの形式を確認してください（例: PM95 または PM95tq）。"
+            return
+        }
+        awardLatitude = bounds.centerLat
+        awardLongitude = bounds.centerLon
+        awardOriginLabel = "GL (\(gl))"
+        awardGLJumpText = gl
+    }
+
+    private func moveAwardCenterToCurrentLocation() {
+        awardLocating = true
+        Task { @MainActor in
+            defer { awardLocating = false }
+            do {
+                let res = try await locationService.fetchCurrentLocation(overrides: store.jccJcgOverrides)
+                awardLatitude = res.latitude
+                awardLongitude = res.longitude
+                awardOriginLabel = "現在地 (\(res.gridSquare.uppercased()))"
+                store.showStatus("POTA / SOTA 検索の基準点を現在地 (\(res.gridSquare.uppercased())) へ移動しました。")
+            } catch {
+                store.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func formatOptionalDate(_ date: Date?) -> String {
+        guard let date else { return "未取得" }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = store.stationProfile.displayTimezone.timeZone
+        df.dateFormat = "yyyy-MM-dd"
+        return df.string(from: date)
+    }
+
+    // MARK: - Tab 2: JCC / JCG Reverse & Forward Lookup
 
     private var jccLookupTab: some View {
         let results = JCCJCGResolver.search(jccQuery, overrides: store.jccJcgOverrides, limit: 150)

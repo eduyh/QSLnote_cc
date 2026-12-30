@@ -1,5 +1,44 @@
 import Foundation
 
+public struct JARLPrefecture: Identifiable, Equatable, Hashable, Sendable {
+    public let code: String
+    public let shortName: String
+    public let fullName: String
+
+    public var id: String { code }
+
+    public init(code: String, shortName: String, fullName: String) {
+        self.code = code
+        self.shortName = shortName
+        self.fullName = fullName
+    }
+}
+
+public struct JCCJCGDataset: Codable, Equatable, Sendable {
+    public var jccByPrefAndCity: [String: String]
+    public var kuByCityAndWard: [String: String]
+    public var jcgByPrefAndGun: [String: String]
+    public var jcgByPrefAndTown: [String: String]
+    public var updatedAt: Date?
+    public var sourceLabel: String
+
+    public init(
+        jccByPrefAndCity: [String: String],
+        kuByCityAndWard: [String: String],
+        jcgByPrefAndGun: [String: String],
+        jcgByPrefAndTown: [String: String],
+        updatedAt: Date? = nil,
+        sourceLabel: String = "内蔵JARLデータ"
+    ) {
+        self.jccByPrefAndCity = jccByPrefAndCity
+        self.kuByCityAndWard = kuByCityAndWard
+        self.jcgByPrefAndGun = jcgByPrefAndGun
+        self.jcgByPrefAndTown = jcgByPrefAndTown
+        self.updatedAt = updatedAt
+        self.sourceLabel = sourceLabel
+    }
+}
+
 public enum JCCJCGEntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case jcc = "JCC"
     case jcg = "JCG"
@@ -75,45 +114,306 @@ public struct JCCJCGLookupResult: Identifiable, Hashable, Sendable {
 }
 
 public enum JCCJCGResolver {
-    private static let cityCodeToShortPref: [String: String] = {
-        var map: [String: String] = [:]
-        for (key, code) in JCCJCGData.jccByPrefAndCity where code.count == 4 {
-            let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-            if parts.count == 2 {
-                map[code] = parts[0]
-            }
-        }
-        return map
+    /// All 47 prefectures in official JARL JCC/JCG numbering order (`01`..`47`).
+    public static let allPrefectures: [JARLPrefecture] = [
+        JARLPrefecture(code: "01", shortName: "北海道", fullName: "北海道"),
+        JARLPrefecture(code: "02", shortName: "青森", fullName: "青森県"),
+        JARLPrefecture(code: "03", shortName: "岩手", fullName: "岩手県"),
+        JARLPrefecture(code: "04", shortName: "秋田", fullName: "秋田県"),
+        JARLPrefecture(code: "05", shortName: "山形", fullName: "山形県"),
+        JARLPrefecture(code: "06", shortName: "宮城", fullName: "宮城県"),
+        JARLPrefecture(code: "07", shortName: "福島", fullName: "福島県"),
+        JARLPrefecture(code: "08", shortName: "新潟", fullName: "新潟県"),
+        JARLPrefecture(code: "09", shortName: "長野", fullName: "長野県"),
+        JARLPrefecture(code: "10", shortName: "東京", fullName: "東京都"),
+        JARLPrefecture(code: "11", shortName: "神奈川", fullName: "神奈川県"),
+        JARLPrefecture(code: "12", shortName: "千葉", fullName: "千葉県"),
+        JARLPrefecture(code: "13", shortName: "埼玉", fullName: "埼玉県"),
+        JARLPrefecture(code: "14", shortName: "茨城", fullName: "茨城県"),
+        JARLPrefecture(code: "15", shortName: "栃木", fullName: "栃木県"),
+        JARLPrefecture(code: "16", shortName: "群馬", fullName: "群馬県"),
+        JARLPrefecture(code: "17", shortName: "山梨", fullName: "山梨県"),
+        JARLPrefecture(code: "18", shortName: "静岡", fullName: "静岡県"),
+        JARLPrefecture(code: "19", shortName: "岐阜", fullName: "岐阜県"),
+        JARLPrefecture(code: "20", shortName: "愛知", fullName: "愛知県"),
+        JARLPrefecture(code: "21", shortName: "三重", fullName: "三重県"),
+        JARLPrefecture(code: "22", shortName: "京都", fullName: "京都府"),
+        JARLPrefecture(code: "23", shortName: "滋賀", fullName: "滋賀県"),
+        JARLPrefecture(code: "24", shortName: "奈良", fullName: "奈良県"),
+        JARLPrefecture(code: "25", shortName: "大阪", fullName: "大阪府"),
+        JARLPrefecture(code: "26", shortName: "和歌山", fullName: "和歌山県"),
+        JARLPrefecture(code: "27", shortName: "兵庫", fullName: "兵庫県"),
+        JARLPrefecture(code: "28", shortName: "富山", fullName: "富山県"),
+        JARLPrefecture(code: "29", shortName: "福井", fullName: "福井県"),
+        JARLPrefecture(code: "30", shortName: "石川", fullName: "石川県"),
+        JARLPrefecture(code: "31", shortName: "岡山", fullName: "岡山県"),
+        JARLPrefecture(code: "32", shortName: "島根", fullName: "島根県"),
+        JARLPrefecture(code: "33", shortName: "山口", fullName: "山口県"),
+        JARLPrefecture(code: "34", shortName: "鳥取", fullName: "鳥取県"),
+        JARLPrefecture(code: "35", shortName: "広島", fullName: "広島県"),
+        JARLPrefecture(code: "36", shortName: "香川", fullName: "香川県"),
+        JARLPrefecture(code: "37", shortName: "徳島", fullName: "徳島県"),
+        JARLPrefecture(code: "38", shortName: "愛媛", fullName: "愛媛県"),
+        JARLPrefecture(code: "39", shortName: "高知", fullName: "高知県"),
+        JARLPrefecture(code: "40", shortName: "福岡", fullName: "福岡県"),
+        JARLPrefecture(code: "41", shortName: "佐賀", fullName: "佐賀県"),
+        JARLPrefecture(code: "42", shortName: "長崎", fullName: "長崎県"),
+        JARLPrefecture(code: "43", shortName: "熊本", fullName: "熊本県"),
+        JARLPrefecture(code: "44", shortName: "大分", fullName: "大分県"),
+        JARLPrefecture(code: "45", shortName: "宮崎", fullName: "宮崎県"),
+        JARLPrefecture(code: "46", shortName: "鹿児島", fullName: "鹿児島県"),
+        JARLPrefecture(code: "47", shortName: "沖縄", fullName: "沖縄県")
+    ]
+
+    public static let prefectureShortNameByCode: [String: String] = {
+        Dictionary(uniqueKeysWithValues: allPrefectures.map { ($0.code, $0.shortName) })
     }()
 
-    private static let gunCodeToTowns: [String: [String]] = {
-        var map: [String: [String]] = [:]
-        for (key, code) in JCCJCGData.jcgByPrefAndTown {
-            let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-            if parts.count == 2 {
-                map[code, default: []].append(parts[1])
-            }
-        }
-        for (k, v) in map {
-            map[k] = v.sorted()
-        }
-        return map
-    }()
+    public static let builtInDataset: JCCJCGDataset = JCCJCGDataset(
+        jccByPrefAndCity: JCCJCGData.jccByPrefAndCity,
+        kuByCityAndWard: JCCJCGData.kuByCityAndWard,
+        jcgByPrefAndGun: JCCJCGData.jcgByPrefAndGun,
+        jcgByPrefAndTown: JCCJCGData.jcgByPrefAndTown,
+        updatedAt: nil,
+        sourceLabel: "内蔵JARLデータ"
+    )
 
-    private static let cityCodeToWards: [String: [String]] = {
-        var map: [String: [String]] = [:]
-        for (key, code) in JCCJCGData.kuByCityAndWard where code.count == 6 {
-            let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-            if parts.count == 2 {
-                let prefix = String(code.prefix(4))
-                map[prefix, default: []].append("\(parts[1])区")
+    private struct Snapshot: Sendable {
+        let dataset: JCCJCGDataset
+        let isDownloaded: Bool
+        let cityCodeToShortPref: [String: String]
+        let gunCodeToTowns: [String: [String]]
+        let cityCodeToWards: [String: [String]]
+
+        init(dataset: JCCJCGDataset, isDownloaded: Bool) {
+            self.dataset = dataset
+            self.isDownloaded = isDownloaded
+
+            var cityPref: [String: String] = [:]
+            for (key, code) in dataset.jccByPrefAndCity where code.count == 4 {
+                let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+                if parts.count == 2 {
+                    cityPref[code] = parts[0]
+                }
+            }
+            self.cityCodeToShortPref = cityPref
+
+            var gunTowns: [String: [String]] = [:]
+            for (key, code) in dataset.jcgByPrefAndTown {
+                let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+                if parts.count == 2 {
+                    gunTowns[code, default: []].append(parts[1])
+                }
+            }
+            for (k, v) in gunTowns {
+                gunTowns[k] = v.sorted()
+            }
+            self.gunCodeToTowns = gunTowns
+
+            var cityWards: [String: [String]] = [:]
+            for (key, code) in dataset.kuByCityAndWard where code.count == 6 {
+                let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+                if parts.count == 2 {
+                    let prefix = String(code.prefix(4))
+                    cityWards[prefix, default: []].append("\(parts[1])区")
+                }
+            }
+            for (k, v) in cityWards {
+                cityWards[k] = v.sorted()
+            }
+            self.cityCodeToWards = cityWards
+        }
+    }
+
+    private final class DatasetStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: Snapshot
+
+        init(initial: Snapshot) {
+            self.current = initial
+        }
+
+        func read() -> Snapshot {
+            lock.lock()
+            defer { lock.unlock() }
+            return current
+        }
+
+        func write(_ snapshot: Snapshot) {
+            lock.lock()
+            current = snapshot
+            lock.unlock()
+        }
+    }
+
+    private static let store = DatasetStore(initial: Snapshot(dataset: builtInDataset, isDownloaded: false))
+
+    public static var activeDataset: JCCJCGDataset {
+        store.read().dataset
+    }
+
+    public static var isUsingDownloadedDataset: Bool {
+        store.read().isDownloaded
+    }
+
+    /// Installs a downloaded JARL dataset (layered below user overrides), or pass `nil` to restore the built-in dataset.
+    public static func installDownloadedDataset(_ dataset: JCCJCGDataset?) {
+        if let dataset {
+            store.write(Snapshot(dataset: dataset, isDownloaded: true))
+        } else {
+            store.write(Snapshot(dataset: builtInDataset, isDownloaded: false))
+        }
+    }
+
+    /// Parses the 3 official JARL lists (`jcc-list.txt`, `ku-list.txt`, `jcg-list.txt`) into a `JCCJCGDataset`.
+    public static func parseJARLLists(
+        jccText: String,
+        kuText: String,
+        jcgText: String,
+        updatedAt: Date = Date()
+    ) -> JCCJCGDataset {
+        var jccMap: [String: String] = [:]
+        var kuMap: [String: String] = [:]
+        var gunCandidates: [String: [String]] = [:]
+        var townMap: [String: String] = [:]
+
+        // 1. jcc-list.txt
+        for rawLine in jccText.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline) {
+            let trimmed = trimAllWhitespace(String(rawLine))
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("*"), !trimmed.hasPrefix("※") else { continue }
+            let tokens = splitOnAllWhitespace(trimmed)
+            guard tokens.count >= 3 else { continue }
+            let codeToken = tokens[0]
+            guard !codeToken.contains("*"), !codeToken.contains("※"),
+                  codeToken.count == 4 || codeToken.count == 6,
+                  codeToken.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+                continue
+            }
+            // Skip abolished entries carrying a quoted date or trailing marker
+            let restJoined = tokens[1...].joined(separator: " ")
+            if restJoined.contains("※") || restJoined.contains("以前") || restJoined.contains("\"") {
+                continue
+            }
+            guard let pref = prefectureShortNameByCode[String(codeToken.prefix(2))] else { continue }
+            let rawName = tokens[2]
+            guard !rawName.isEmpty, rawName.rangeOfCharacter(from: .decimalDigits) == nil else { continue }
+            let strippedName: String
+            if codeToken.count == 6 {
+                strippedName = stripSuffix(rawName, suffix: "区")
+            } else {
+                strippedName = stripSuffix(rawName, suffix: "市")
+            }
+            guard !strippedName.isEmpty else { continue }
+            jccMap["\(pref)|\(strippedName)"] = codeToken
+        }
+
+        // 2. ku-list.txt
+        var currentCity: String?
+        for rawLine in kuText.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline) {
+            let trimmed = trimAllWhitespace(String(rawLine))
+            guard !trimmed.isEmpty else { continue }
+
+            // Header like "浜松市(1802)" or "横浜市（1101）"
+            if let cityMatch = trimmed.range(of: #"^([^\s\(（]+?)市\s*[\(（]\d{4}[\)）]"#, options: .regularExpression) {
+                let header = String(trimmed[cityMatch])
+                if let cityEnd = header.firstIndex(of: "市") {
+                    currentCity = String(header[..<cityEnd])
+                }
+                continue
+            }
+
+            if trimmed.contains("*") || trimmed.contains("※") || trimmed.contains("以前") {
+                continue
+            }
+            guard let city = currentCity else { continue }
+            let tokens = splitOnAllWhitespace(trimmed)
+            guard tokens.count >= 3 else { continue }
+            let codeToken = tokens[0]
+            guard codeToken.count == 6,
+                  codeToken.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+                continue
+            }
+            let wardName = stripSuffix(tokens[2], suffix: "区")
+            guard !wardName.isEmpty else { continue }
+            kuMap["\(city)|\(wardName)"] = codeToken
+        }
+
+        // 3. jcg-list.txt
+        var activeGun: (pref: String, code: String)?
+        for rawLine in jcgText.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline) {
+            let original = String(rawLine)
+            let trimmed = trimAllWhitespace(original)
+            guard !trimmed.isEmpty else { continue }
+
+            // Abolished gun resets the active gun context
+            if trimmed.hasPrefix("*") || trimmed.hasPrefix("※") {
+                activeGun = nil
+                continue
+            }
+
+            let tokens = splitOnAllWhitespace(trimmed)
+            guard !tokens.isEmpty else { continue }
+
+            // Check if this is a 5-digit gun code line
+            let first = tokens[0]
+            if first.count == 5, first.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                guard let pref = prefectureShortNameByCode[String(first.prefix(2))] else {
+                    activeGun = nil
+                    continue
+                }
+                if tokens.count >= 3 {
+                    let restJoined = tokens[1...].joined(separator: " ")
+                    if restJoined.contains("\"") || restJoined.contains("※") {
+                        activeGun = nil
+                        continue
+                    }
+                    let kanji = tokens[2]
+                    activeGun = (pref: pref, code: first)
+
+                    // Omit split-subprefecture guns (e.g. "虻田(後志)") from jcgByPrefAndGun; their towns go into jcgByPrefAndTown
+                    if !kanji.contains("(") && !kanji.contains("（") {
+                        let cleaned = stripSuffix(kanji, suffix: "郡")
+                        if !cleaned.isEmpty {
+                            gunCandidates["\(pref)|\(cleaned)", default: []].append(first)
+                        }
+                    }
+                } else {
+                    activeGun = nil
+                }
+                continue
+            }
+
+            // Indented sub-town line under the current active gun
+            if let gun = activeGun,
+               let firstChar = original.first,
+               (firstChar == " " || firstChar == "\t" || firstChar == "\u{3000}"),
+               tokens.count >= 2,
+               tokens[0].allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "-" || $0 == "'" || $0 == ".") }) {
+                let townName = tokens[1]
+                if !townName.isEmpty && !townName.contains("\"") && !townName.contains("※") {
+                    townMap["\(gun.pref)|\(townName)"] = gun.code
+                }
             }
         }
-        for (k, v) in map {
-            map[k] = v.sorted()
+
+        // Only keep unambiguous gun names (1 unique code per pref|gun)
+        var gunMap: [String: String] = [:]
+        for (key, codes) in gunCandidates {
+            let unique = Set(codes)
+            if unique.count == 1, let code = unique.first {
+                gunMap[key] = code
+            }
         }
-        return map
-    }()
+
+        return JCCJCGDataset(
+            jccByPrefAndCity: jccMap,
+            kuByCityAndWard: kuMap,
+            jcgByPrefAndGun: gunMap,
+            jcgByPrefAndTown: townMap,
+            updatedAt: updatedAt,
+            sourceLabel: "JARL公式リスト (取得済)"
+        )
+    }
 
     public static func fullPrefectureName(_ shortPref: String) -> String {
         let trimmed = shortPref.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,6 +433,8 @@ public enum JCCJCGResolver {
     public static func lookupByCode(_ rawCode: String, overrides: [JCCJCGOverride] = []) -> JCCJCGLookupResult? {
         guard let parsed = parseCodeQuery(rawCode) else { return nil }
         let code = parsed.code
+        let snap = store.read()
+        let ds = snap.dataset
 
         // 1. Check user overrides first
         if let ov = overrides.first(where: { ov in
@@ -158,10 +460,10 @@ public enum JCCJCGResolver {
             )
         }
 
-        // 2. Built-in JCC (4-digit city or 6-digit Tokyo ward)
+        // 2. Active JCC (4-digit city or 6-digit Tokyo ward)
         if parsed.kind == nil || parsed.kind == .jcc {
             if code.count == 4 || code.count == 6 {
-                if let (key, _) = JCCJCGData.jccByPrefAndCity.first(where: { $0.value == code }) {
+                if let (key, _) = ds.jccByPrefAndCity.first(where: { $0.value == code }) {
                     let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
                     if parts.count == 2 {
                         let fullPref = fullPrefectureName(parts[0])
@@ -175,19 +477,19 @@ public enum JCCJCGResolver {
                             areaName: areaName,
                             fullDisplayName: "\(fullPref)\(areaName)",
                             category: code.count == 6 ? "特別区" : "市",
-                            subAreas: code.count == 4 ? (cityCodeToWards[code] ?? []) : [],
+                            subAreas: code.count == 4 ? (snap.cityCodeToWards[code] ?? []) : [],
                             isOverride: false,
                             isDisabled: false
                         )
                     }
                 }
             }
-            // Built-in designated city ward (6-digit)
-            if code.count == 6, let (key, _) = JCCJCGData.kuByCityAndWard.first(where: { $0.value == code }) {
+            // Active designated city ward (6-digit)
+            if code.count == 6, let (key, _) = ds.kuByCityAndWard.first(where: { $0.value == code }) {
                 let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
                 if parts.count == 2 {
                     let cityPrefix = String(code.prefix(4))
-                    let shortPref = cityCodeToShortPref[cityPrefix] ?? ""
+                    let shortPref = snap.cityCodeToShortPref[cityPrefix] ?? (prefectureShortNameByCode[String(code.prefix(2))] ?? "")
                     let fullPref = fullPrefectureName(shortPref)
                     let areaName = "\(parts[0])市\(parts[1])区"
                     return JCCJCGLookupResult(
@@ -206,10 +508,10 @@ public enum JCCJCGResolver {
             }
         }
 
-        // 3. Built-in JCG (5-digit county/gun)
+        // 3. Active JCG (5-digit county/gun)
         if parsed.kind == nil || parsed.kind == .jcg {
             if code.count == 5 {
-                if let (key, _) = JCCJCGData.jcgByPrefAndGun.first(where: { $0.value == code }) {
+                if let (key, _) = ds.jcgByPrefAndGun.first(where: { $0.value == code }) {
                     let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
                     if parts.count == 2 {
                         let fullPref = fullPrefectureName(parts[0])
@@ -222,15 +524,15 @@ public enum JCCJCGResolver {
                             areaName: areaName,
                             fullDisplayName: "\(fullPref)\(areaName)",
                             category: "郡",
-                            subAreas: gunCodeToTowns[code] ?? [],
+                            subAreas: snap.gunCodeToTowns[code] ?? [],
                             isOverride: false,
                             isDisabled: false
                         )
                     }
                 }
                 // Split-subprefecture Hokkaido guns (only present in jcgByPrefAndTown)
-                if let towns = gunCodeToTowns[code], !towns.isEmpty {
-                    let firstMatch = JCCJCGData.jcgByPrefAndTown.first(where: { $0.value == code })?.key ?? ""
+                if let towns = snap.gunCodeToTowns[code], !towns.isEmpty {
+                    let firstMatch = ds.jcgByPrefAndTown.first(where: { $0.value == code })?.key ?? ""
                     let shortPref = firstMatch.split(separator: "|", maxSplits: 1).first.map(String.init) ?? ""
                     let fullPref = fullPrefectureName(shortPref)
                     let areaName = towns.joined(separator: "・")
@@ -257,6 +559,7 @@ public enum JCCJCGResolver {
     public static func search(_ rawQuery: String, overrides: [JCCJCGOverride] = [], limit: Int = 100) -> [JCCJCGLookupResult] {
         let q = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let qLower = q.lowercased()
+        let snap = store.read()
         var results: [JCCJCGLookupResult] = []
         var seenIDs: Set<String> = []
 
@@ -297,18 +600,21 @@ public enum JCCJCGResolver {
             }
         }
 
-        // Built-in entries (including full prefecture + ward/town search)
+        // Active JARL dataset entries (including full prefecture + ward/town search)
         let codeToken = parseCodeQuery(q)?.code.lowercased()
-        let entries = builtInEntries()
+        let entries = entries(from: snap.dataset)
         for entry in entries {
             if results.count >= limit { break }
-            let fullPref = fullPrefectureName(entry.prefecture.isEmpty && entry.code.count == 6 ? (cityCodeToShortPref[String(entry.code.prefix(4))] ?? "") : entry.prefecture)
+            let prefShort = entry.prefecture.isEmpty && entry.code.count == 6
+                ? (snap.cityCodeToShortPref[String(entry.code.prefix(4))] ?? prefectureShortNameByCode[String(entry.code.prefix(2))] ?? "")
+                : entry.prefecture
+            let fullPref = fullPrefectureName(prefShort)
             let fullDisplay = entry.areaName.hasPrefix(fullPref) || fullPref.isEmpty ? entry.areaName : "\(fullPref)\(entry.areaName)"
             let subAreas: [String]
             if entry.kind == .jcc && entry.code.count == 4 {
-                subAreas = cityCodeToWards[entry.code] ?? []
+                subAreas = snap.cityCodeToWards[entry.code] ?? []
             } else if entry.kind == .jcg && entry.code.count == 5 {
-                subAreas = gunCodeToTowns[entry.code] ?? []
+                subAreas = snap.gunCodeToTowns[entry.code] ?? []
             } else {
                 subAreas = []
             }
@@ -377,25 +683,30 @@ public enum JCCJCGResolver {
     }
 
     public static var builtInCounts: (cities: Int, wards: Int, guns: Int, towns: Int) {
-        (
-            JCCJCGData.jccByPrefAndCity.count,
-            JCCJCGData.kuByCityAndWard.count,
-            JCCJCGData.jcgByPrefAndGun.count,
-            JCCJCGData.jcgByPrefAndTown.count
+        let ds = store.read().dataset
+        return (
+            ds.jccByPrefAndCity.count,
+            ds.kuByCityAndWard.count,
+            ds.jcgByPrefAndGun.count,
+            ds.jcgByPrefAndTown.count
         )
     }
 
-    /// Returns all built-in JARL entries sorted by code for browsing/overriding in the UI.
+    /// Returns all active JARL entries sorted by code for browsing/overriding in the UI.
     public static func builtInEntries() -> [JCCJCGMasterEntry] {
+        entries(from: store.read().dataset)
+    }
+
+    private static func entries(from ds: JCCJCGDataset) -> [JCCJCGMasterEntry] {
         var entries: [JCCJCGMasterEntry] = []
         entries.reserveCapacity(
-            JCCJCGData.jccByPrefAndCity.count +
-            JCCJCGData.kuByCityAndWard.count +
-            JCCJCGData.jcgByPrefAndGun.count +
-            JCCJCGData.jcgByPrefAndTown.count
+            ds.jccByPrefAndCity.count +
+            ds.kuByCityAndWard.count +
+            ds.jcgByPrefAndGun.count +
+            ds.jcgByPrefAndTown.count
         )
 
-        for (key, code) in JCCJCGData.jccByPrefAndCity {
+        for (key, code) in ds.jccByPrefAndCity {
             let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
             let suffix = code.count == 6 ? "区" : "市"
@@ -409,7 +720,7 @@ public enum JCCJCGResolver {
             ))
         }
 
-        for (key, code) in JCCJCGData.kuByCityAndWard {
+        for (key, code) in ds.kuByCityAndWard {
             let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
             entries.append(JCCJCGMasterEntry(
@@ -422,7 +733,7 @@ public enum JCCJCGResolver {
             ))
         }
 
-        for (key, code) in JCCJCGData.jcgByPrefAndGun {
+        for (key, code) in ds.jcgByPrefAndGun {
             let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
             entries.append(JCCJCGMasterEntry(
@@ -435,7 +746,7 @@ public enum JCCJCGResolver {
             ))
         }
 
-        for (key, code) in JCCJCGData.jcgByPrefAndTown {
+        for (key, code) in ds.jcgByPrefAndTown {
             let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
             entries.append(JCCJCGMasterEntry(
@@ -470,7 +781,7 @@ public enum JCCJCGResolver {
     }
 
     /// Resolves a JARL JCC/JCG code (e.g. "JCC 100113", "JCC 1007", "JCG 10002") from geocoder placemark fields.
-    /// User-supplied `overrides` take precedence over the built-in JARL snapshot; a matching override with
+    /// User-supplied `overrides` take precedence over the active JARL snapshot; a matching override with
     /// `isDisabled == true` suppresses resolution and returns `nil`.
     public static func resolve(
         prefecture: String?,
@@ -506,17 +817,17 @@ public enum JCCJCGResolver {
             }
         }
 
+        let ds = store.read().dataset
+
         // 1. Designated city ward (政令指定都市の区)
-        // Case A: locality = "横浜市", subLocality = "港北区" (or "港北区日吉")
         if loc.hasSuffix("市"), let wardName = extractLeadingWard(from: subLoc) {
             let cityKey = stripSuffix(loc, suffix: "市")
-            if let code = JCCJCGData.kuByCityAndWard["\(cityKey)|\(wardName)"] {
+            if let code = ds.kuByCityAndWard["\(cityKey)|\(wardName)"] {
                 return "JCC \(code)"
             }
         }
-        // Case B: locality = "横浜市港北区"
         if let (cityKey, wardName) = splitCityAndWard(loc) {
-            if let code = JCCJCGData.kuByCityAndWard["\(cityKey)|\(wardName)"] {
+            if let code = ds.kuByCityAndWard["\(cityKey)|\(wardName)"] {
                 return "JCC \(code)"
             }
         }
@@ -525,18 +836,17 @@ public enum JCCJCGResolver {
         if !pref.isEmpty, !loc.isEmpty {
             if loc.hasSuffix("区") {
                 let wardKey = stripSuffix(loc, suffix: "区")
-                if let code = JCCJCGData.jccByPrefAndCity["\(pref)|\(wardKey)"] {
+                if let code = ds.jccByPrefAndCity["\(pref)|\(wardKey)"] {
                     return "JCC \(code)"
                 }
             }
             if loc.hasSuffix("市") {
                 let cityKey = stripSuffix(loc, suffix: "市")
-                if let code = JCCJCGData.jccByPrefAndCity["\(pref)|\(cityKey)"] {
+                if let code = ds.jccByPrefAndCity["\(pref)|\(cityKey)"] {
                     return "JCC \(code)"
                 }
             }
-            // Exact fallback (in case caller omitted 市/区)
-            if let code = JCCJCGData.jccByPrefAndCity["\(pref)|\(loc)"] {
+            if let code = ds.jccByPrefAndCity["\(pref)|\(loc)"] {
                 return "JCC \(code)"
             }
         }
@@ -544,13 +854,13 @@ public enum JCCJCGResolver {
         // 3. Town/village lookup first (disambiguates split-subprefecture Hokkaido guns like 虻田郡)
         if !pref.isEmpty {
             for candidate in [loc, subLoc] where !candidate.isEmpty {
-                if let code = JCCJCGData.jcgByPrefAndTown["\(pref)|\(candidate)"] {
+                if let code = ds.jcgByPrefAndTown["\(pref)|\(candidate)"] {
                     return "JCG \(code)"
                 }
             }
             if !loc.isEmpty {
                 for suffix in ["町", "村"] {
-                    if let code = JCCJCGData.jcgByPrefAndTown["\(pref)|\(loc)\(suffix)"] {
+                    if let code = ds.jcgByPrefAndTown["\(pref)|\(loc)\(suffix)"] {
                         return "JCG \(code)"
                     }
                 }
@@ -560,7 +870,7 @@ public enum JCCJCGResolver {
         // 4. County/gun lookup
         if !pref.isEmpty, !subAdmin.isEmpty, subAdmin.hasSuffix("郡") {
             let gunKey = stripSuffix(subAdmin, suffix: "郡")
-            if let code = JCCJCGData.jcgByPrefAndGun["\(pref)|\(gunKey)"] {
+            if let code = ds.jcgByPrefAndGun["\(pref)|\(gunKey)"] {
                 return "JCG \(code)"
             }
         }
@@ -655,5 +965,28 @@ public enum JCCJCGResolver {
         guard !city.isEmpty, wardWithSuffix.hasSuffix("区"), wardWithSuffix.count > 1 else { return nil }
         let ward = String(wardWithSuffix.dropLast())
         return (city, ward)
+    }
+
+    private static func trimAllWhitespace(_ string: String) -> String {
+        string.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{3000}")))
+    }
+
+    private static func splitOnAllWhitespace(_ string: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        for ch in string {
+            if ch == " " || ch == "\t" || ch == "\u{3000}" || ch == "\r" {
+                if !current.isEmpty {
+                    result.append(current)
+                    current.removeAll(keepingCapacity: true)
+                }
+            } else {
+                current.append(ch)
+            }
+        }
+        if !current.isEmpty {
+            result.append(current)
+        }
+        return result
     }
 }

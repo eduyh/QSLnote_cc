@@ -26,7 +26,7 @@ public struct MergeOptions: Sendable {
         timeToleranceMinutes: Double = 10,
         ignorePortableSuffix: Bool = false,
         duplicatePolicy: DuplicatePolicy = .fillBlanks,
-        sourceLabel: String = "iPhone / ADIF"
+        sourceLabel: String = "ADIF Import"
     ) {
         self.timeToleranceMinutes = timeToleranceMinutes
         self.ignorePortableSuffix = ignorePortableSuffix

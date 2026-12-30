@@ -5,33 +5,35 @@ import QSLnoteCore
 
 @MainActor
 @Observable
-final class CWDecoderAudioService {
-    var isRunning: Bool = false
-    var mode: CWMorseMode = .international {
+public final class CWDecoderAudioService {
+    public var isRunning: Bool = false
+    public var mode: CWMorseMode = .international {
         didSet { engine.mode = mode }
     }
-    var targetFrequencyHz: Double = 700.0 {
+    public var targetFrequencyHz: Double = 700.0 {
         didSet { engine.targetFrequencyHz = targetFrequencyHz }
     }
-    var sensitivity: Double = 0.55 {
+    public var sensitivity: Double = 0.55 {
         didSet { engine.sensitivity = sensitivity }
     }
-    var initialWPM: Double = 15.0 {
+    public var initialWPM: Double = 15.0 {
         didSet { engine.initialWPM = initialWPM }
     }
 
-    private(set) var signalLevel: Double = 0.0
-    private(set) var isToneActive: Bool = false
-    private(set) var detectedPeakHz: Double = 700.0
-    private(set) var estimatedWPM: Double = 15.0
-    private(set) var currentSymbols: String = ""
-    private(set) var decodedText: String = ""
-    var errorMessage: String?
+    public private(set) var signalLevel: Double = 0.0
+    public private(set) var isToneActive: Bool = false
+    public private(set) var detectedPeakHz: Double = 700.0
+    public private(set) var estimatedWPM: Double = 15.0
+    public private(set) var currentSymbols: String = ""
+    public private(set) var decodedText: String = ""
+    public var errorMessage: String?
 
     private let engine = CWDecoderEngine()
     private var audioEngine: AVAudioEngine?
 
-    func toggle() {
+    public init() {}
+
+    public func toggle() {
         if isRunning {
             stop()
         } else {
@@ -39,7 +41,7 @@ final class CWDecoderAudioService {
         }
     }
 
-    func start() async {
+    public func start() async {
         guard !isRunning else { return }
         errorMessage = nil
 
@@ -84,7 +86,7 @@ final class CWDecoderAudioService {
         }
     }
 
-    func stop() {
+    public func stop() {
         guard let avEngine = audioEngine else {
             isRunning = false
             return
@@ -97,7 +99,7 @@ final class CWDecoderAudioService {
         apply(snap)
     }
 
-    func clearText() {
+    public func clearText() {
         engine.reset()
         apply(engine.flush())
         signalLevel = 0
@@ -106,11 +108,11 @@ final class CWDecoderAudioService {
         decodedText = ""
     }
 
-    func alignToPeakFrequency() {
+    public func alignToPeakFrequency() {
         targetFrequencyHz = min(1100, max(400, (detectedPeakHz / 10.0).rounded() * 10.0))
     }
 
-    func runSelfTest() {
+    public func runSelfTest() {
         let wasRunning = isRunning
         if wasRunning { stop() }
 

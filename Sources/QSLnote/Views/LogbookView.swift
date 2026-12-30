@@ -1,8 +1,81 @@
 import SwiftUI
 import QSLnoteCore
 
+private enum LogbookColumn: String, CaseIterable, Identifiable {
+    // Default visible (15)
+    case dateTime
+    case callsign
+    case myCallsign
+    case qsoCount
+    case pastBands
+    case bandFreq
+    case mode
+    case rst
+    case operatorName
+    case qthJcc
+    case paperQsl
+    case eqsl
+    case lotw
+    case qslMessage
+    case remarks
+
+    // Optional (default hidden, 8)
+    case gridSquare
+    case power
+    case potaSota
+    case myQth
+    case rigAntenna
+    case contest
+    case otherAward
+    case customEqsl
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dateTime: return "日時"
+        case .callsign: return "相手コール"
+        case .myCallsign: return "自局コール"
+        case .qsoCount: return "回数"
+        case .pastBands: return "過去バンド"
+        case .bandFreq: return "バンド/周波数"
+        case .mode: return "モード"
+        case .rst: return "RST"
+        case .operatorName: return "名前"
+        case .qthJcc: return "QTH / JCC"
+        case .paperQsl: return "紙QSL"
+        case .eqsl: return "eQSL"
+        case .lotw: return "LoTW"
+        case .qslMessage: return "付記 (QSLMSG)"
+        case .remarks: return "メモ / 備考"
+        case .gridSquare: return "GL"
+        case .power: return "出力"
+        case .potaSota: return "POTA / SOTA"
+        case .myQth: return "自局QTH / GL"
+        case .rigAntenna: return "リグ / アンテナ"
+        case .contest: return "コンテスト"
+        case .otherAward: return "その他アワード"
+        case .customEqsl: return "汎用電子QSL"
+        }
+    }
+
+    var defaultVisible: Bool {
+        switch self {
+        case .gridSquare, .power, .potaSota, .myQth, .rigAntenna, .contest, .otherAward, .customEqsl:
+            return false
+        default:
+            return true
+        }
+    }
+}
+
 public struct LogbookView: View {
+    private static let columnCustomizationDefaultsKey = "QSLnote.logbookColumnCustomization.v1"
+
     @Bindable var store: LogbookStore
+    @ViewState private var columnCustomization = TableColumnCustomization<QSORecord>()
+    @ViewState private var didLoadColumnCustomization = false
+    @ViewState private var isPresentingColumnPicker = false
 
     public init(store: LogbookStore) {
         self.store = store
@@ -129,7 +202,90 @@ public struct LogbookView: View {
                 }
                 .controlSize(.small)
             }
+
+            Button {
+                isPresentingColumnPicker = true
+            } label: {
+                Label("表示項目", systemImage: "slider.horizontal.3")
+            }
+            .controlSize(.small)
+            .popover(isPresented: $isPresentingColumnPicker, arrowEdge: .bottom) {
+                columnPickerPopover
+            }
         }
+    }
+
+    private var visibleColumnCount: Int {
+        LogbookColumn.allCases.filter { isColumnVisible($0) }.count
+    }
+
+    private func isColumnVisible(_ column: LogbookColumn) -> Bool {
+        switch columnCustomization[visibility: column.rawValue] {
+        case .visible: return true
+        case .hidden: return false
+        default: return column.defaultVisible
+        }
+    }
+
+    private func bindingForColumn(_ column: LogbookColumn) -> Binding<Bool> {
+        Binding(
+            get: { isColumnVisible(column) },
+            set: { isOn in
+                columnCustomization[visibility: column.rawValue] = isOn ? .visible : .hidden
+            }
+        )
+    }
+
+    private var columnPickerPopover: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("表示項目 (\(visibleColumnCount)/\(LogbookColumn.allCases.count))")
+                    .font(.caption.bold())
+                Spacer()
+                Button("デフォルトに戻す") {
+                    columnCustomization = TableColumnCustomization<QSORecord>()
+                }
+                .controlSize(.mini)
+            }
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(LogbookColumn.allCases) { col in
+                        Toggle(col.title, isOn: bindingForColumn(col))
+                            .toggleStyle(.checkbox)
+                            .font(.caption)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 300)
+
+            Text("※ 列ヘッダーの右クリックやドラッグでの並び替えにも対応しています。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(width: 240)
+    }
+
+    private func loadColumnCustomizationIfNeeded() {
+        guard !didLoadColumnCustomization else { return }
+        didLoadColumnCustomization = true
+        guard let data = UserDefaults.standard.data(forKey: Self.columnCustomizationDefaultsKey),
+              let decoded = try? JSONDecoder().decode(TableColumnCustomization<QSORecord>.self, from: data) else {
+            return
+        }
+        columnCustomization = decoded
+    }
+
+    private func saveColumnCustomization() {
+        guard didLoadColumnCustomization,
+              let data = try? JSONEncoder().encode(columnCustomization) else {
+            return
+        }
+        UserDefaults.standard.set(data, forKey: Self.columnCustomizationDefaultsKey)
     }
 
     @ViewBuilder
@@ -148,7 +304,7 @@ public struct LogbookView: View {
                             store.isPresentingNewQSO = true
                         }
                         .buttonStyle(.borderedProminent)
-                        Button("iPhoneログ/ADIFを読み込む") {
+                        Button("ADIFを読み込む") {
                             store.selectedSection = .importExport
                         }
                         .buttonStyle(.bordered)
@@ -161,7 +317,7 @@ public struct LogbookView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Table(store.filteredQSOs, selection: $store.selectedQSOIDs) {
+            Table(store.filteredQSOs, selection: $store.selectedQSOIDs, columnCustomization: $columnCustomization) {
                 Group {
                     TableColumn("日時 (\(store.stationProfile.displayTimezone.shortLabel))") { (qso: QSORecord) in
                         Text(RadioHelpers.formatCompactDateTime(qso.qsoDateTime, timezone: store.stationProfile.displayTimezone))
@@ -169,13 +325,29 @@ public struct LogbookView: View {
                             .lineLimit(1)
                     }
                     .width(min: 90, ideal: 98)
+                    .customizationID(LogbookColumn.dateTime.rawValue)
+                    .defaultVisibility(LogbookColumn.dateTime.defaultVisible ? .visible : .hidden)
 
-                    TableColumn("コール") { (qso: QSORecord) in
+                    TableColumn("相手コール") { (qso: QSORecord) in
                         Text(qso.callsign)
                             .font(.system(.caption, design: .monospaced).bold())
                             .lineLimit(1)
                     }
                     .width(min: 74, ideal: 86)
+                    .customizationID(LogbookColumn.callsign.rawValue)
+                    .defaultVisibility(LogbookColumn.callsign.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("自局コール") { (qso: QSORecord) in
+                        let hasOwn = !qso.myCallsign.isEmpty
+                        let display = hasOwn ? qso.myCallsign : store.stationProfile.myCallsign
+                        Text(display.isEmpty ? "—" : display)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(hasOwn ? .primary : .secondary)
+                            .lineLimit(1)
+                    }
+                    .width(min: 70, ideal: 86)
+                    .customizationID(LogbookColumn.myCallsign.rawValue)
+                    .defaultVisibility(LogbookColumn.myCallsign.defaultVisible ? .visible : .hidden)
 
                     TableColumn("回数") { (qso: QSORecord) in
                         let info = store.historyInfo(for: qso.id)
@@ -187,6 +359,8 @@ public struct LogbookView: View {
                             .foregroundStyle(info.ordinal > 1 ? Color.blue : Color.secondary)
                     }
                     .width(min: 36, ideal: 40)
+                    .customizationID(LogbookColumn.qsoCount.rawValue)
+                    .defaultVisibility(LogbookColumn.qsoCount.defaultVisible ? .visible : .hidden)
 
                     TableColumn("過去バンド") { (qso: QSORecord) in
                         let info = store.historyInfo(for: qso.id)
@@ -197,6 +371,8 @@ public struct LogbookView: View {
                             .help(info.pastBands.isEmpty ? "初回交信" : "過去の交信バンド: \(info.pastBands.joined(separator: ", "))")
                     }
                     .width(min: 60, ideal: 78)
+                    .customizationID(LogbookColumn.pastBands.rawValue)
+                    .defaultVisibility(LogbookColumn.pastBands.defaultVisible ? .visible : .hidden)
 
                     TableColumn("バンド/周波数") { (qso: QSORecord) in
                         Text(qso.frequencyMHz != nil ? "\(qso.band) \(qso.formattedFrequency)" : qso.band)
@@ -204,6 +380,8 @@ public struct LogbookView: View {
                             .lineLimit(1)
                     }
                     .width(min: 78, ideal: 90)
+                    .customizationID(LogbookColumn.bandFreq.rawValue)
+                    .defaultVisibility(LogbookColumn.bandFreq.defaultVisible ? .visible : .hidden)
 
                     TableColumn("モード") { (qso: QSORecord) in
                         Text(qso.displayMode)
@@ -211,16 +389,20 @@ public struct LogbookView: View {
                             .lineLimit(1)
                     }
                     .width(min: 42, ideal: 50)
-                }
+                    .customizationID(LogbookColumn.mode.rawValue)
+                    .defaultVisibility(LogbookColumn.mode.defaultVisible ? .visible : .hidden)
 
-                Group {
                     TableColumn("RST") { (qso: QSORecord) in
                         Text("\(qso.rstSent)/\(qso.rstRcvd)")
                             .font(.system(.caption2, design: .monospaced))
                             .lineLimit(1)
                     }
                     .width(min: 48, ideal: 54)
+                    .customizationID(LogbookColumn.rst.rawValue)
+                    .defaultVisibility(LogbookColumn.rst.defaultVisible ? .visible : .hidden)
+                }
 
+                Group {
                     TableColumn("名前") { (qso: QSORecord) in
                         Text(qso.operatorName.isEmpty ? "—" : qso.operatorName)
                             .font(.caption2)
@@ -228,6 +410,8 @@ public struct LogbookView: View {
                             .lineLimit(1)
                     }
                     .width(min: 54, ideal: 70)
+                    .customizationID(LogbookColumn.operatorName.rawValue)
+                    .defaultVisibility(LogbookColumn.operatorName.defaultVisible ? .visible : .hidden)
 
                     TableColumn("QTH / JCC") { (qso: QSORecord) in
                         let text = [qso.qth, qso.jccJcg].filter { !$0.isEmpty }.joined(separator: " ")
@@ -237,8 +421,10 @@ public struct LogbookView: View {
                             .lineLimit(1)
                     }
                     .width(min: 92, ideal: 126)
+                    .customizationID(LogbookColumn.qthJcc.rawValue)
+                    .defaultVisibility(LogbookColumn.qthJcc.defaultVisible ? .visible : .hidden)
 
-                    TableColumn("紙") { (qso: QSORecord) in
+                    TableColumn("紙QSL") { (qso: QSORecord) in
                         QSLCompactControl(
                             status: qso.paperQslStatus,
                             rcvdStatus: qso.paperQslRcvdStatus,
@@ -248,6 +434,8 @@ public struct LogbookView: View {
                         )
                     }
                     .width(min: 54, ideal: 58)
+                    .customizationID(LogbookColumn.paperQsl.rawValue)
+                    .defaultVisibility(LogbookColumn.paperQsl.defaultVisible ? .visible : .hidden)
 
                     TableColumn("eQSL") { (qso: QSORecord) in
                         QSLCompactControl(
@@ -259,6 +447,8 @@ public struct LogbookView: View {
                         )
                     }
                     .width(min: 54, ideal: 58)
+                    .customizationID(LogbookColumn.eqsl.rawValue)
+                    .defaultVisibility(LogbookColumn.eqsl.defaultVisible ? .visible : .hidden)
 
                     TableColumn("LoTW") { (qso: QSORecord) in
                         QSLCompactControl(
@@ -270,18 +460,135 @@ public struct LogbookView: View {
                         )
                     }
                     .width(min: 54, ideal: 58)
+                    .customizationID(LogbookColumn.lotw.rawValue)
+                    .defaultVisibility(LogbookColumn.lotw.defaultVisible ? .visible : .hidden)
 
-                    TableColumn("メモ / POTA") { (qso: QSORecord) in
-                        let text = [qso.theirPotaRef, qso.otherAward, qso.remarks].filter { !$0.isEmpty }.joined(separator: " / ")
-                        Text(text.isEmpty ? "—" : text)
+                    TableColumn("付記 (QSLMSG)") { (qso: QSORecord) in
+                        Text(qso.qslMessage.isEmpty ? "—" : qso.qslMessage)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(qso.qslMessage.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
+                            .help(qso.qslMessage)
+                    }
+                    .width(min: 76, ideal: 120)
+                    .customizationID(LogbookColumn.qslMessage.rawValue)
+                    .defaultVisibility(LogbookColumn.qslMessage.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("メモ / 備考") { (qso: QSORecord) in
+                        Text(qso.remarks.isEmpty ? "—" : qso.remarks)
+                            .font(.caption2)
+                            .foregroundStyle(qso.remarks.isEmpty ? .tertiary : .secondary)
+                            .lineLimit(1)
+                            .help(qso.remarks)
                     }
                     .width(min: 72, ideal: 112)
+                    .customizationID(LogbookColumn.remarks.rawValue)
+                    .defaultVisibility(LogbookColumn.remarks.defaultVisible ? .visible : .hidden)
+                }
+
+                Group {
+                    TableColumn("GL") { (qso: QSORecord) in
+                        Text(qso.gridSquare.isEmpty ? "—" : qso.gridSquare)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(qso.gridSquare.isEmpty ? .tertiary : .primary)
+                            .lineLimit(1)
+                    }
+                    .width(min: 54, ideal: 64)
+                    .customizationID(LogbookColumn.gridSquare.rawValue)
+                    .defaultVisibility(LogbookColumn.gridSquare.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("出力") { (qso: QSORecord) in
+                        Text(qso.formattedPower.isEmpty ? "—" : qso.formattedPower)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(qso.formattedPower.isEmpty ? .tertiary : .secondary)
+                            .lineLimit(1)
+                    }
+                    .width(min: 44, ideal: 52)
+                    .customizationID(LogbookColumn.power.rawValue)
+                    .defaultVisibility(LogbookColumn.power.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("POTA / SOTA") { (qso: QSORecord) in
+                        let text = [qso.theirPotaRef, qso.sotaRef, qso.myPotaRef.isEmpty ? "" : "自:\(qso.myPotaRef)", qso.mySotaRef.isEmpty ? "" : "自:\(qso.mySotaRef)"]
+                            .filter { !$0.isEmpty }.joined(separator: " ")
+                        Text(text.isEmpty ? "—" : text)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(text.isEmpty ? .tertiary : .primary)
+                            .lineLimit(1)
+                            .help(text)
+                    }
+                    .width(min: 80, ideal: 118)
+                    .customizationID(LogbookColumn.potaSota.rawValue)
+                    .defaultVisibility(LogbookColumn.potaSota.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("自局QTH / GL") { (qso: QSORecord) in
+                        let text = [qso.myQth, qso.myGridSquare].filter { !$0.isEmpty }.joined(separator: " ")
+                        Text(text.isEmpty ? "—" : text)
+                            .font(.caption2)
+                            .foregroundStyle(text.isEmpty ? .tertiary : .secondary)
+                            .lineLimit(1)
+                            .help(text)
+                    }
+                    .width(min: 86, ideal: 120)
+                    .customizationID(LogbookColumn.myQth.rawValue)
+                    .defaultVisibility(LogbookColumn.myQth.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("リグ / アンテナ") { (qso: QSORecord) in
+                        let text = [qso.myRig, qso.myAntenna].filter { !$0.isEmpty }.joined(separator: " / ")
+                        Text(text.isEmpty ? "—" : text)
+                            .font(.caption2)
+                            .foregroundStyle(text.isEmpty ? .tertiary : .secondary)
+                            .lineLimit(1)
+                            .help(text)
+                    }
+                    .width(min: 90, ideal: 130)
+                    .customizationID(LogbookColumn.rigAntenna.rawValue)
+                    .defaultVisibility(LogbookColumn.rigAntenna.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("コンテスト") { (qso: QSORecord) in
+                        let nos = [qso.stxString, qso.srxString].filter { !$0.isEmpty }.joined(separator: "/")
+                        let text = [qso.contestId, nos].filter { !$0.isEmpty }.joined(separator: " ")
+                        Text(text.isEmpty ? "—" : text)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(text.isEmpty ? .tertiary : .primary)
+                            .lineLimit(1)
+                            .help(text)
+                    }
+                    .width(min: 76, ideal: 112)
+                    .customizationID(LogbookColumn.contest.rawValue)
+                    .defaultVisibility(LogbookColumn.contest.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("その他アワード") { (qso: QSORecord) in
+                        Text(qso.otherAward.isEmpty ? "—" : qso.otherAward)
+                            .font(.caption2)
+                            .foregroundStyle(qso.otherAward.isEmpty ? .tertiary : .primary)
+                            .lineLimit(1)
+                            .help(qso.otherAward)
+                    }
+                    .width(min: 72, ideal: 108)
+                    .customizationID(LogbookColumn.otherAward.rawValue)
+                    .defaultVisibility(LogbookColumn.otherAward.defaultVisible ? .visible : .hidden)
+
+                    TableColumn("汎用電子QSL") { (qso: QSORecord) in
+                        QSLCompactControl(
+                            status: qso.customEqslStatus,
+                            rcvdStatus: qso.customEqslRcvdStatus,
+                            compact: true,
+                            onStatusChange: { store.setCustomEQSLStatus(id: qso.id, status: $0) },
+                            onRcvdStatusChange: { store.setCustomEQSLRcvdStatus(id: qso.id, status: $0) }
+                        )
+                    }
+                    .width(min: 58, ideal: 68)
+                    .customizationID(LogbookColumn.customEqsl.rawValue)
+                    .defaultVisibility(LogbookColumn.customEqsl.defaultVisible ? .visible : .hidden)
                 }
             }
             .controlSize(.small)
+            .onAppear {
+                loadColumnCustomizationIfNeeded()
+            }
+            .onChange(of: columnCustomization) { _, _ in
+                saveColumnCustomization()
+            }
             .contextMenu(forSelectionType: UUID.self) { ids in
                 if ids.count == 1, let id = ids.first, let qso = store.qsos.first(where: { $0.id == id }) {
                     Button("編集...") { store.editingQSO = qso }
@@ -354,6 +661,7 @@ private struct QSOInspectorView: View {
 
                 GroupBox("交信詳細") {
                     VStack(alignment: .leading, spacing: 6) {
+                        if !qso.myCallsign.isEmpty { infoRow("自局コール", qso.myCallsign) }
                         infoRow("バンド / 周波数", qso.frequencyMHz != nil ? "\(qso.band) (\(qso.formattedFrequency) MHz)" : qso.band)
                         infoRow("モード", qso.displayMode)
                         infoRow("RST (送/受)", "\(qso.rstSent) / \(qso.rstRcvd)")

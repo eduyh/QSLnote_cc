@@ -4,27 +4,34 @@ import QSLnoteCore
 public enum PhoneticCheatSheetMode: String, Equatable, CaseIterable, Sendable {
     case english = "英文"
     case japanese = "和文"
+    case cw = "CW"
 }
 
 public struct PhoneticCheatSheetPanel: View {
     public let mode: PhoneticCheatSheetMode
     public let partnerCallsign: String
     public let myCallsign: String
+    public let cwService: CWDecoderAudioService?
     public let onSelectMode: (PhoneticCheatSheetMode) -> Void
     public let onClose: () -> Void
+    public let onCopyText: ((String, String) -> Void)?
 
     public init(
         mode: PhoneticCheatSheetMode,
         partnerCallsign: String,
         myCallsign: String,
+        cwService: CWDecoderAudioService? = nil,
         onSelectMode: @escaping (PhoneticCheatSheetMode) -> Void,
-        onClose: @escaping () -> Void
+        onClose: @escaping () -> Void,
+        onCopyText: ((String, String) -> Void)? = nil
     ) {
         self.mode = mode
         self.partnerCallsign = partnerCallsign
         self.myCallsign = myCallsign
+        self.cwService = cwService
         self.onSelectMode = onSelectMode
         self.onClose = onClose
+        self.onCopyText = onCopyText
     }
 
     public var body: some View {
@@ -33,10 +40,18 @@ public struct PhoneticCheatSheetPanel: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    if mode == .english {
+                    switch mode {
+                    case .english:
                         englishContent
-                    } else {
+                    case .japanese:
                         japaneseContent
+                    case .cw:
+                        if let cwService {
+                            CompactCWDecoderPanelContent(
+                                cwService: cwService,
+                                onCopyText: onCopyText
+                            )
+                        }
                     }
                 }
                 .padding(10)
@@ -47,7 +62,7 @@ public struct PhoneticCheatSheetPanel: View {
 
     private var headerBar: some View {
         HStack(spacing: 6) {
-            Text(mode == .english ? "欧文フォネティック" : "和文通話表")
+            Text(headerTitle)
                 .font(.caption.bold())
                 .lineLimit(1)
 
@@ -59,22 +74,29 @@ public struct PhoneticCheatSheetPanel: View {
                     Button {
                         onSelectMode(target)
                     } label: {
-                        Text(target.rawValue)
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(
-                                isSelected ? Color.accentColor : Color(nsColor: .controlBackgroundColor),
-                                in: RoundedRectangle(cornerRadius: 4)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4)
-                                    .strokeBorder(
-                                        isSelected ? Color.accentColor : Color.primary.opacity(0.35),
-                                        lineWidth: 0.7
-                                    )
-                            )
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                        HStack(spacing: 3) {
+                            if target == .cw, cwService?.isRunning == true {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 5, height: 5)
+                            }
+                            Text(target.rawValue)
+                                .font(.caption2.bold())
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(
+                            isSelected ? Color.accentColor : Color(nsColor: .controlBackgroundColor),
+                            in: RoundedRectangle(cornerRadius: 4)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .strokeBorder(
+                                    isSelected ? Color.accentColor : Color.primary.opacity(0.35),
+                                    lineWidth: 0.7
+                                )
+                        )
+                        .foregroundStyle(isSelected ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
                     .focusable(false)
@@ -92,11 +114,19 @@ public struct PhoneticCheatSheetPanel: View {
             }
             .buttonStyle(.plain)
             .focusable(false)
-            .help("カンペを閉じる")
+            .help("パネルを閉じる")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    private var headerTitle: String {
+        switch mode {
+        case .english: return "欧文フォネティック"
+        case .japanese: return "和文通話表"
+        case .cw: return "CWデコーダ"
+        }
     }
 
     @ViewBuilder
@@ -204,6 +234,243 @@ public struct PhoneticCheatSheetPanel: View {
                         } else {
                             Color.clear
                                 .frame(maxWidth: .infinity, minHeight: 34)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct CompactCWDecoderPanelContent: View {
+    @Bindable var cwService: CWDecoderAudioService
+    let onCopyText: ((String, String) -> Void)?
+    @ViewState private var showMorseReference: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Controls row
+            HStack(spacing: 6) {
+                Button {
+                    cwService.toggle()
+                } label: {
+                    Label(
+                        cwService.isRunning ? "停止" : "デコード開始",
+                        systemImage: cwService.isRunning ? "stop.circle.fill" : "mic.fill"
+                    )
+                    .font(.caption.bold())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(cwService.isRunning ? .red : .accentColor)
+                .controlSize(.small)
+
+                Button("テスト") {
+                    cwService.runSelfTest()
+                }
+                .controlSize(.small)
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(cwService.isToneActive ? Color.green : Color.secondary.opacity(0.25))
+                        .frame(width: 8, height: 8)
+                    Text("TONE")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(cwService.isToneActive ? .green : .secondary)
+                }
+            }
+
+            // Mode picker
+            Picker("符号", selection: $cwService.mode) {
+                ForEach(CWMorseMode.allCases) { m in
+                    Text(m.displayName).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+
+            if let err = cwService.errorMessage {
+                HStack(alignment: .top, spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                    Text(err)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+            }
+
+            // Signal & stats
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("レベル")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    ProgressView(value: cwService.signalLevel, total: 1.0)
+                }
+
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("ピーク").font(.caption2).foregroundStyle(.secondary)
+                        HStack(spacing: 3) {
+                            Text("\(Int(cwService.detectedPeakHz))Hz")
+                                .font(.system(.caption, design: .monospaced).bold())
+                            Button("合") {
+                                cwService.alignToPeakFrequency()
+                            }
+                            .controlSize(.mini)
+                            .help("トーン周波数を検出ピークに合わせる")
+                        }
+                    }
+                    Divider().frame(height: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("推定速度").font(.caption2).foregroundStyle(.secondary)
+                        Text(String(format: "%.0f WPM", cwService.estimatedWPM))
+                            .font(.system(.caption, design: .monospaced).bold())
+                    }
+                    Divider().frame(height: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("入力符号").font(.caption2).foregroundStyle(.secondary)
+                        Text(cwService.currentSymbols.isEmpty ? "—" : cwService.currentSymbols)
+                            .font(.system(.caption, design: .monospaced).bold())
+                            .foregroundStyle(Color.accentColor)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+            }
+            .padding(8)
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
+
+            // Decoded output
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("デコード結果")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("コピー") {
+                        onCopyText?(cwService.decodedText, "CWデコード結果")
+                    }
+                    .controlSize(.mini)
+                    .disabled(cwService.decodedText.isEmpty)
+                    Button("クリア") {
+                        cwService.clearText()
+                    }
+                    .controlSize(.mini)
+                }
+
+                ScrollView {
+                    Text(cwService.decodedText.isEmpty ? "（ここにデコード結果が表示されます。「テスト」でも確認できます）" : cwService.decodedText)
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(cwService.decodedText.isEmpty ? .tertiary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(6)
+                }
+                .frame(minHeight: 110, maxHeight: 190)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 0.7)
+                )
+            }
+
+            // Compact tuning sliders
+            VStack(alignment: .leading, spacing: 6) {
+                sliderRow(title: "トーン", valueText: "\(Int(cwService.targetFrequencyHz)) Hz") {
+                    Slider(value: $cwService.targetFrequencyHz, in: 400...1100, step: 10)
+                        .controlSize(.mini)
+                }
+                sliderRow(title: "感度", valueText: "\(Int(cwService.sensitivity * 100))%") {
+                    Slider(value: $cwService.sensitivity, in: 0.1...1.0)
+                        .controlSize(.mini)
+                }
+                sliderRow(title: "初期WPM", valueText: "\(Int(cwService.initialWPM))") {
+                    Slider(value: $cwService.initialWPM, in: 8...35, step: 1)
+                        .controlSize(.mini)
+                }
+            }
+            .padding(8)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+
+            // Collapsible compact Morse reference
+            DisclosureGroup("モールス符号カンペ", isExpanded: $showMorseReference) {
+                morseReferenceGrid
+                    .padding(.top, 4)
+            }
+            .font(.caption2.bold())
+        }
+    }
+
+    private func sliderRow<C: View>(title: String, valueText: String, @ViewBuilder control: () -> C) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: 48, alignment: .leading)
+            control()
+            Text(valueText)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder
+    private var morseReferenceGrid: some View {
+        if cwService.mode == .international {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 3) {
+                ForEach(CWDecoderEngine.internationalReferenceList, id: \.symbol) { item in
+                    HStack(spacing: 4) {
+                        Text(item.symbol)
+                            .font(.system(.caption2, design: .monospaced).bold())
+                            .foregroundStyle(Color.black)
+                            .frame(width: item.symbol.count > 1 ? 30 : 14, alignment: .leading)
+                        Text(CWDecoderEngine.formatMorseDisplay(item.code))
+                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Color.black)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 4))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(Color.black.opacity(0.3), lineWidth: 0.6)
+                    )
+                }
+            }
+        } else {
+            VStack(spacing: 3) {
+                ForEach(Array(CWDecoderEngine.wabunMorseGojuonRows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: 3) {
+                        ForEach(0..<5, id: \.self) { colIdx in
+                            if let item = row.items[colIdx] {
+                                VStack(spacing: 1) {
+                                    Text(item.char)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(Color.black)
+                                    Text(CWDecoderEngine.formatMorseDisplay(item.code))
+                                        .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(Color.black)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.6)
+                                }
+                                .padding(.horizontal, 2)
+                                .padding(.vertical, 3)
+                                .frame(maxWidth: .infinity)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: 4))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .strokeBorder(Color.black.opacity(0.3), lineWidth: 0.6)
+                                )
+                            } else {
+                                Color.clear.frame(maxWidth: .infinity, minHeight: 24)
+                            }
                         }
                     }
                 }

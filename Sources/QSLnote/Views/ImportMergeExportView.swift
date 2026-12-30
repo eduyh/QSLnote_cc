@@ -25,11 +25,11 @@ public struct ImportMergeExportView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // Section 1: iPhone Log Merge & ADIF Import
+                // Section 1: ADIF Import & Duplicate Merge
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Label("iPhoneログ合流・ADIFインポート", systemImage: "iphone.and.arrow.right.inward")
+                            Label("ADIFインポート・重複統合", systemImage: "square.and.arrow.down")
                                 .font(.title3.bold())
                             Spacer()
                             if !loadedFilename.isEmpty {
@@ -39,7 +39,7 @@ public struct ImportMergeExportView: View {
                             }
                         }
 
-                        Text("iPhoneのログアプリ（HAMRS / PoLo / RUMlog2Go等）から AirDrop や iCloud Drive で送った ADIF ファイル（.adi / .adif）を読み込み、重複を自動判定して安全に合流します。")
+                        Text("他のログソフトやモバイルアプリ（Turbo HAMLOG / WSJT-X / JTDX / HAMRS / PoLo / RUMlog2Go 等）から書き出した ADIF ファイル（.adi / .adif）を読み込み、重複を自動判定して安全にインポート・統合します。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -146,7 +146,7 @@ public struct ImportMergeExportView: View {
                                 Button {
                                     executeMerge(plan: plan)
                                 } label: {
-                                    Label("合流を実行", systemImage: "arrow.triangle.merge")
+                                    Label("インポートを実行", systemImage: "square.and.arrow.down.on.square")
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(plan.newRecords.isEmpty && (duplicatePolicy == .skip || plan.enrichedPairs.isEmpty))
@@ -242,7 +242,7 @@ public struct ImportMergeExportView: View {
             }
             .padding(18)
         }
-        .navigationTitle("iPhone合流・ADIF")
+        .navigationTitle("インポート・エクスポート")
         .onAppear {
             if let dropped = store.pendingDroppedADIFURL {
                 store.pendingDroppedADIFURL = nil
@@ -304,14 +304,14 @@ public struct ImportMergeExportView: View {
             timeToleranceMinutes: timeToleranceMinutes,
             ignorePortableSuffix: ignorePortableSuffix,
             duplicatePolicy: duplicatePolicy,
-            sourceLabel: loadedFilename.isEmpty ? "iPhone / ADIF" : loadedFilename
+            sourceLabel: loadedFilename.isEmpty ? "ADIF Import" : loadedFilename
         )
         mergePlan = QSOImportMerger.analyze(existing: store.qsos, incoming: incomingRecords, options: options)
     }
 
     private func executeMerge(plan: MergePlan) {
         let toUpsert = QSOImportMerger.apply(plan: plan, policy: duplicatePolicy)
-        let msg = "合流完了: 新規 \(plan.newRecords.count)件 / 更新 \(plan.enrichedPairs.count)件"
+        let msg = "インポート完了: 新規 \(plan.newRecords.count)件 / 更新 \(plan.enrichedPairs.count)件"
         store.upsertQSOs(toUpsert, status: msg)
         incomingRecords = []
         mergePlan = nil

@@ -50,19 +50,44 @@ public struct StationSettingsView: View {
             }
 
             Section("JCC / JCG マスターリスト (現在地自動判定)") {
+                let _ = store.jarlJCCUpdateService.datasetVersion
                 let counts = JCCJCGResolver.builtInCounts
-                LabeledContent("内蔵JARLデータ") {
-                    Text("市/特別区 \(counts.cities) ・ 政令区 \(counts.wards) ・ 郡 \(counts.guns) ・ 町村 \(counts.towns)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                LabeledContent(store.jarlJCCUpdateService.isUsingDownloaded ? "取得済JARLデータ" : "内蔵JARLデータ") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("市/特別区 \(counts.cities) ・ 政令区 \(counts.wards) ・ 郡 \(counts.guns) ・ 町村 \(counts.towns)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if store.jarlJCCUpdateService.isUsingDownloaded, let dt = store.jarlJCCUpdateService.updatedAt {
+                            Text("最終更新: \(RadioHelpers.formatDateTime(dt, timezone: draft.displayTimezone))")
+                                .font(.caption2)
+                                .foregroundStyle(.blue)
+                        }
+                    }
                 }
                 LabeledContent("カスタム上書き / 追加") {
                     Text("\(store.jccJcgOverrides.count) 件")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(store.jccJcgOverrides.isEmpty ? Color.secondary : Color.blue)
                 }
-                Button("JCC / JCG リストを編集...") {
-                    isPresentingJCCEditor = true
+                HStack(spacing: 10) {
+                    Button("JCC / JCG リストを編集...") {
+                        isPresentingJCCEditor = true
+                    }
+                    Button {
+                        Task { await store.jarlJCCUpdateService.refreshFromJARL() }
+                    } label: {
+                        if store.jarlJCCUpdateService.isUpdating {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Label("JARL公式リスト更新", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(store.jarlJCCUpdateService.isUpdating)
+                }
+                if let err = store.jarlJCCUpdateService.errorMessage {
+                    Text(err).font(.caption2).foregroundStyle(.red)
+                } else if let msg = store.jarlJCCUpdateService.statusMessage {
+                    Text(msg).font(.caption2).foregroundStyle(.green)
                 }
             }
 

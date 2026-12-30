@@ -19,7 +19,10 @@ public struct JCCJCGEditorSheet: View {
     @ViewState private var isDisabled: Bool = false
     @ViewState private var note: String = ""
 
-    private let builtInEntries: [JCCJCGMasterEntry] = JCCJCGResolver.builtInEntries()
+    private var builtInEntries: [JCCJCGMasterEntry] {
+        _ = store.jarlJCCUpdateService.datasetVersion
+        return JCCJCGResolver.builtInEntries()
+    }
 
     public init(store: LogbookStore) {
         self.store = store
@@ -96,11 +99,56 @@ public struct JCCJCGEditorSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("JCC / JCG マスターリスト編集")
                         .font(.title3.bold())
-                    Text("市町村合併や新コード・廃止コードがある場合はカスタム項目を追加/上書きできます。現在地判定ではカスタム項目が優先されます。")
+                    Text("JARL公式サイトから最新リストを一括取得できます。市町村合併や個別修正はカスタム項目を追加/上書きできます（カスタム項目が最優先）。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if store.jarlJCCUpdateService.isUsingDownloaded {
+                            Button("内蔵データに戻す") {
+                                store.jarlJCCUpdateService.resetToBuiltIn()
+                            }
+                            .controlSize(.small)
+                            .disabled(store.jarlJCCUpdateService.isUpdating)
+                        }
+                        Button {
+                            Task { await store.jarlJCCUpdateService.refreshFromJARL() }
+                        } label: {
+                            if store.jarlJCCUpdateService.isUpdating {
+                                HStack(spacing: 4) {
+                                    ProgressView().controlSize(.mini)
+                                    Text("取得中...")
+                                }
+                            } else {
+                                Label("JARL公式リストから最新を取得", systemImage: "arrow.clockwise")
+                            }
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .disabled(store.jarlJCCUpdateService.isUpdating)
+                    }
+                    if let err = store.jarlJCCUpdateService.errorMessage {
+                        Text(err)
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                            .lineLimit(1)
+                    } else if let msg = store.jarlJCCUpdateService.statusMessage {
+                        Text(msg)
+                            .font(.caption2)
+                            .foregroundStyle(.green)
+                            .lineLimit(1)
+                    } else if store.jarlJCCUpdateService.isUsingDownloaded, let dt = store.jarlJCCUpdateService.updatedAt {
+                        Text("取得済JARLデータ: \(RadioHelpers.formatDateTime(dt, timezone: store.stationProfile.displayTimezone))")
+                            .font(.caption2)
+                            .foregroundStyle(.blue)
+                    } else {
+                        Text("現在: 内蔵JARLデータ")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .padding()
 
@@ -283,8 +331,10 @@ public struct JCCJCGEditorSheet: View {
 
             // Footer
             HStack(spacing: 10) {
+                let _ = store.jarlJCCUpdateService.datasetVersion
                 let counts = JCCJCGResolver.builtInCounts
-                Text("内蔵: 市/特別区 \(counts.cities) / 政令区 \(counts.wards) / 郡 \(counts.guns) / 町村 \(counts.towns) ・ カスタム: \(store.jccJcgOverrides.count)件")
+                let sourceTag = store.jarlJCCUpdateService.isUsingDownloaded ? "取得済JARL" : "内蔵"
+                Text("\(sourceTag): 市/特別区 \(counts.cities) / 政令区 \(counts.wards) / 郡 \(counts.guns) / 町村 \(counts.towns) ・ カスタム: \(store.jccJcgOverrides.count)件")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
