@@ -30,17 +30,17 @@ public struct ImportMergeExportView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Label("ADIFインポート・重複統合", systemImage: "square.and.arrow.down")
-                                .font(.title3.bold())
+                                .appFont(.title3, weight: .bold)
                             Spacer()
                             if !loadedFilename.isEmpty {
                                 Text("\(loadedFilename) (\(loadedEncoding) / \(incomingRecords.count)件)")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
 
                         Text("他のログソフトやモバイルアプリ（Turbo HAMLOG / WSJT-X / JTDX / HAMRS / PoLo / RUMlog2Go 等）から書き出した ADIF ファイル（.adi / .adif）を読み込み、重複を自動判定して安全にインポート・統合します。")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
 
                         // Drop zone + quick folder buttons
@@ -52,13 +52,13 @@ public struct ImportMergeExportView: View {
                                 .overlay {
                                     HStack(spacing: 10) {
                                         Image(systemName: "arrow.down.doc.fill")
-                                            .font(.title2)
+                                            .appFont(.title2)
                                             .foregroundStyle(Color.accentColor)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("ここに .adi / .adif をドラッグ＆ドロップ")
-                                                .font(.callout.bold())
+                                                .appFont(.callout, weight: .bold)
                                             Text("UTF-8 / Shift-JIS 両対応")
-                                                .font(.caption2)
+                                                .appFont(.caption2)
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
@@ -121,7 +121,7 @@ public struct ImportMergeExportView: View {
                             .frame(width: 280)
 
                             Toggle("移動サフィックス(/P,/M等)を無視して照合", isOn: $ignorePortableSuffix)
-                                .font(.caption)
+                                .appFont(.caption)
                         }
                         .onChange(of: timeToleranceMinutes) { _, _ in recomputePlan() }
                         .onChange(of: duplicatePolicy) { _, _ in recomputePlan() }
@@ -155,43 +155,43 @@ public struct ImportMergeExportView: View {
                             if !plan.newRecords.isEmpty || !plan.enrichedPairs.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("プレビュー (先頭20件)")
-                                        .font(.caption.bold())
+                                        .appFont(.caption, weight: .bold)
                                         .foregroundStyle(.secondary)
                                     ForEach(Array(plan.newRecords.prefix(10))) { rec in
                                         HStack {
                                             Text("新規")
-                                                .font(.caption2.bold())
+                                                .appFont(.caption2, weight: .bold)
                                                 .padding(.horizontal, 5)
                                                 .padding(.vertical, 1)
                                                 .background(Color.green.opacity(0.2), in: RoundedRectangle(cornerRadius: 3))
                                                 .foregroundStyle(.green)
                                             Text(rec.callsign)
-                                                .font(.system(.caption, design: .monospaced).bold())
+                                                .appFont(.caption, weight: .bold, design: .monospaced)
                                             Text("\(rec.band) \(rec.displayMode)")
-                                                .font(.caption)
+                                                .appFont(.caption)
                                                 .foregroundStyle(.secondary)
                                             Spacer()
                                             Text(RadioHelpers.formatDateTime(rec.qsoDateTime, timezone: store.stationProfile.displayTimezone))
-                                                .font(.system(.caption, design: .monospaced))
+                                                .appFont(.caption, design: .monospaced)
                                         }
                                     }
                                     ForEach(Array(plan.enrichedPairs.prefix(10))) { pair in
                                         HStack {
                                             Text("補完")
-                                                .font(.caption2.bold())
+                                                .appFont(.caption2, weight: .bold)
                                                 .padding(.horizontal, 5)
                                                 .padding(.vertical, 1)
                                                 .background(Color.blue.opacity(0.2), in: RoundedRectangle(cornerRadius: 3))
                                                 .foregroundStyle(.blue)
                                             Text(pair.existing.callsign)
-                                                .font(.system(.caption, design: .monospaced).bold())
+                                                .appFont(.caption, weight: .bold, design: .monospaced)
                                             Text(pair.changedFields.joined(separator: ", "))
-                                                .font(.caption)
+                                                .appFont(.caption)
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
                                             Spacer()
                                             Text(RadioHelpers.formatDateTime(pair.existing.qsoDateTime, timezone: store.stationProfile.displayTimezone))
-                                                .font(.system(.caption, design: .monospaced))
+                                                .appFont(.caption, design: .monospaced)
                                         }
                                     }
                                 }
@@ -207,7 +207,7 @@ public struct ImportMergeExportView: View {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         Label("ADIFエクスポート", systemImage: "square.and.arrow.up")
-                            .font(.title3.bold())
+                            .appFont(.title3, weight: .bold)
 
                         HStack(spacing: 16) {
                             Picker("出力対象", selection: $exportScope) {
@@ -327,10 +327,10 @@ private struct MergeStatBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             Text("\(count)")
-                .font(.system(.callout, design: .monospaced).bold())
+                .appFont(.callout, weight: .bold, design: .monospaced)
                 .foregroundStyle(color)
         }
         .padding(.horizontal, 10)

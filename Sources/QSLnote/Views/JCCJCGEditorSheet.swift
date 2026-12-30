@@ -98,9 +98,9 @@ public struct JCCJCGEditorSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("JCC / JCG マスターリスト編集")
-                        .font(.title3.bold())
+                        .appFont(.title3, weight: .bold)
                     Text("JARL公式サイトから最新リストを一括取得できます。市町村合併や個別修正はカスタム項目を追加/上書きできます（カスタム項目が最優先）。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -131,21 +131,21 @@ public struct JCCJCGEditorSheet: View {
                     }
                     if let err = store.jarlJCCUpdateService.errorMessage {
                         Text(err)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.red)
                             .lineLimit(1)
                     } else if let msg = store.jarlJCCUpdateService.statusMessage {
                         Text(msg)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.green)
                             .lineLimit(1)
                     } else if store.jarlJCCUpdateService.isUsingDownloaded, let dt = store.jarlJCCUpdateService.updatedAt {
                         Text("取得済JARLデータ: \(RadioHelpers.formatDateTime(dt, timezone: store.stationProfile.displayTimezone))")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.blue)
                     } else {
                         Text("現在: 内蔵JARLデータ")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -158,18 +158,18 @@ public struct JCCJCGEditorSheet: View {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("都道府県（政令区は空欄可）").font(.caption2).foregroundStyle(.secondary)
+                        Text("都道府県（政令区は空欄可）").appFont(.caption2).foregroundStyle(.secondary)
                         TextField("例: 静岡 / 東京", text: $prefecture)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 140)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("市区郡町村名 *").font(.caption2).foregroundStyle(.secondary)
+                        Text("市区郡町村名 *").appFont(.caption2).foregroundStyle(.secondary)
                         TextField("例: 浜松市中央区 / 〇〇市", text: $areaName)
                             .textFieldStyle(.roundedBorder)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("種別").font(.caption2).foregroundStyle(.secondary)
+                        Text("種別").appFont(.caption2).foregroundStyle(.secondary)
                         Picker("種別", selection: $kind) {
                             ForEach(JCCJCGEntryKind.allCases) { k in
                                 Text(k.rawValue).tag(k)
@@ -179,14 +179,14 @@ public struct JCCJCGEditorSheet: View {
                         .frame(width: 72)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("コード").font(.caption2).foregroundStyle(.secondary)
+                        Text("コード").appFont(.caption2).foregroundStyle(.secondary)
                         TextField("例: 180208", text: $code)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            .appFont(.body, design: .monospaced)
                             .frame(width: 96)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("メモ").font(.caption2).foregroundStyle(.secondary)
+                        Text("メモ").appFont(.caption2).foregroundStyle(.secondary)
                         TextField("例: 2024再編", text: $note)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 120)
@@ -195,7 +195,7 @@ public struct JCCJCGEditorSheet: View {
 
                 HStack {
                     Toggle("廃止・無効化する（現在地判定で除外）", isOn: $isDisabled)
-                        .font(.caption)
+                        .appFont(.caption)
                     Spacer()
                     if editingOverrideID != nil {
                         Button("編集キャンセル") { clearForm() }
@@ -255,7 +255,7 @@ public struct JCCJCGEditorSheet: View {
             Table(rows) {
                 TableColumn("区分") { (row: DisplayRow) in
                     Text(row.category)
-                        .font(.system(size: 10, weight: .bold))
+                        .appFont(size: 10, weight: .bold)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(
@@ -272,26 +272,26 @@ public struct JCCJCGEditorSheet: View {
 
                 TableColumn("都道府県") { (row: DisplayRow) in
                     Text(row.prefecture.isEmpty ? "—" : row.prefecture)
-                        .font(.caption)
+                        .appFont(.caption)
                 }
                 .width(min: 62, ideal: 74)
 
                 TableColumn("市区郡町村名") { (row: DisplayRow) in
                     Text(row.areaName)
-                        .font(.caption)
+                        .appFont(.caption)
                 }
                 .width(min: 140, ideal: 185)
 
                 TableColumn("コード") { (row: DisplayRow) in
                     Text(row.isDisabled ? "(無効)" : "\(row.kind.rawValue) \(row.code)")
-                        .font(.system(.caption, design: .monospaced).bold())
+                        .appFont(.caption, weight: .bold, design: .monospaced)
                         .foregroundStyle(row.isDisabled ? .orange : .primary)
                 }
                 .width(min: 96, ideal: 112)
 
                 TableColumn("メモ") { (row: DisplayRow) in
                     Text(row.note.isEmpty ? "—" : row.note)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(row.note.isEmpty ? .tertiary : .secondary)
                         .lineLimit(1)
                 }
@@ -335,7 +335,7 @@ public struct JCCJCGEditorSheet: View {
                 let counts = JCCJCGResolver.builtInCounts
                 let sourceTag = store.jarlJCCUpdateService.isUsingDownloaded ? "取得済JARL" : "内蔵"
                 Text("\(sourceTag): 市/特別区 \(counts.cities) / 政令区 \(counts.wards) / 郡 \(counts.guns) / 町村 \(counts.towns) ・ カスタム: \(store.jccJcgOverrides.count)件")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("JSON書出") { exportOverridesJSON() }

@@ -138,7 +138,7 @@ public struct QSLCardStudioView: View {
     private var queueSidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("印刷対象キュー")
-                .font(.headline)
+                .appFont(.headline)
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
@@ -186,7 +186,7 @@ public struct QSLCardStudioView: View {
             .padding(.horizontal, 12)
 
             Toggle("同一コールサインを1枚にまとめる", isOn: $store.groupCardsByCallsign)
-                .font(.caption)
+                .appFont(.caption)
                 .padding(.horizontal, 12)
                 .onChange(of: store.groupCardsByCallsign) { _, _ in
                     currentCardIndex = 0
@@ -194,7 +194,7 @@ public struct QSLCardStudioView: View {
 
             HStack(spacing: 6) {
                 Text("並び順")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Picker("並び順", selection: $store.printSortOrder) {
                     ForEach(RadioHelpers.QSLPrintSortOrder.allCases) { order in
@@ -220,13 +220,13 @@ public struct QSLCardStudioView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 4) {
                                     Text(page.targetCallsign)
-                                        .font(.system(.callout, design: .monospaced).bold())
+                                        .appFont(.callout, weight: .bold, design: .monospaced)
                                     if let via = page.qsos.first?.qslVia.trimmingCharacters(in: .whitespacesAndNewlines),
                                        !via.isEmpty,
                                        via.uppercased() != "BURO",
                                        via.uppercased() != "BUREAU" {
                                         Text("VIA \(via.uppercased())")
-                                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                            .appFont(size: 9, weight: .semibold, design: .monospaced)
                                             .padding(.horizontal, 4)
                                             .padding(.vertical, 0.5)
                                             .background(Color.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
@@ -235,14 +235,14 @@ public struct QSLCardStudioView: View {
                                     }
                                 }
                                 Text(page.qsos.map { "\($0.band) \($0.displayMode)" }.joined(separator: ", "))
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
                             Spacer()
                             if page.qsos.count > 1 {
                                 Text("\(page.qsos.count)件")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(.quaternary, in: Capsule())
@@ -265,10 +265,10 @@ public struct QSLCardStudioView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("合計: \(printPages.count)枚 / \(store.printLayoutMode.displayName)")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("印刷後に「紙QSL発行済」にする", isOn: $store.markPaperSentAfterPrint)
-                    .font(.caption)
+                    .appFont(.caption)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
@@ -500,7 +500,7 @@ public struct QSLCardStudioView: View {
             .disabled(currentCardIndex <= 0)
 
             Text(printPages.isEmpty ? "0 / 0" : "\(min(currentCardIndex, printPages.count - 1) + 1) / \(printPages.count)")
-                .font(.system(.callout, design: .monospaced))
+                .appFont(.callout, design: .monospaced)
 
             Button {
                 currentCardIndex = min(max(0, printPages.count - 1), currentCardIndex + 1)
@@ -512,7 +512,7 @@ public struct QSLCardStudioView: View {
             if let tpl = draftTemplate {
                 let d = tpl.pageDimensionsMm
                 Text(String(format: "%.0f × %.0f mm", d.widthMm, d.heightMm))
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -711,7 +711,7 @@ public struct QSLCardStudioView: View {
                                 Text("透過度")
                                 Slider(value: templateBinding(\.backgroundImageOpacity), in: 0.05...1.0)
                                 Text("\(Int(tpl.backgroundImageOpacity * 100))%")
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption, monospacedDigit: true)
                                     .frame(width: 36, alignment: .trailing)
                             }
                         }
@@ -729,7 +729,7 @@ public struct QSLCardStudioView: View {
                                 Text("枠幅 (mm)")
                                 Slider(value: templateBinding(\.photoFrameWidthMm), in: 1.5...10.0, step: 0.5)
                                 Text(String(format: "%.1f", tpl.photoFrameWidthMm))
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption, monospacedDigit: true)
                                     .frame(width: 30, alignment: .trailing)
                             }
                         }
@@ -742,7 +742,7 @@ public struct QSLCardStudioView: View {
                             .labelsHidden()
                             Slider(value: templateBinding(\.backgroundScrimOpacity), in: 0...0.80)
                             Text("\(Int(tpl.backgroundScrimOpacity * 100))%")
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption, monospacedDigit: true)
                                 .frame(width: 34, alignment: .trailing)
                         }
                     }
@@ -770,7 +770,7 @@ public struct QSLCardStudioView: View {
                             Spacer()
                             Stepper(value: templateBinding(\.printOffsetXMm), in: -15...15, step: 0.5) {
                                 Text(String(format: "%+.1f", tpl.printOffsetXMm))
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption, monospacedDigit: true)
                             }
                         }
                         HStack {
@@ -778,7 +778,7 @@ public struct QSLCardStudioView: View {
                             Spacer()
                             Stepper(value: templateBinding(\.printOffsetYMm), in: -15...15, step: 0.5) {
                                 Text(String(format: "%+.1f", tpl.printOffsetYMm))
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption, monospacedDigit: true)
                             }
                         }
                         Toggle("切り取り線 (トンボ) を表示", isOn: templateBinding(\.showCropMarks))
@@ -787,7 +787,7 @@ public struct QSLCardStudioView: View {
                 }
 
                 Text("ヒント: キャンバス上の文字や表はマウスで直接ドラッグして移動できます。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
             .padding(12)
@@ -815,7 +815,7 @@ public struct QSLCardStudioView: View {
                                     selectedElementID = elem.id
                                 } label: {
                                     Text(elem.kind.displayName)
-                                        .font(.caption)
+                                        .appFont(.caption)
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -825,7 +825,7 @@ public struct QSLCardStudioView: View {
                                     moveElement(at: idx, offset: -1)
                                 } label: {
                                     Image(systemName: "arrow.up")
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(idx == 0)
@@ -834,7 +834,7 @@ public struct QSLCardStudioView: View {
                                     moveElement(at: idx, offset: 1)
                                 } label: {
                                     Image(systemName: "arrow.down")
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(idx >= tpl.elements.count - 1)
@@ -909,7 +909,7 @@ public struct QSLCardStudioView: View {
                                 Text("背景濃度")
                                 Slider(value: elemBinding(id: selID, \.backgroundOpacity), in: 0...1)
                                 Text("\(Int(elem.backgroundOpacity * 100))%")
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption, monospacedDigit: true)
                                     .frame(width: 34, alignment: .trailing)
                             }
 
@@ -928,7 +928,7 @@ public struct QSLCardStudioView: View {
                             Divider()
 
                             Text("クイックスタイル")
-                                .font(.caption.bold())
+                                .appFont(.caption, weight: .bold)
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 4) {
                                 quickStyleButton("白背景") {
@@ -998,7 +998,7 @@ public struct QSLCardStudioView: View {
                             Divider()
 
                             Text("文字フチ取り（白枠など）")
-                                .font(.caption.bold())
+                                .appFont(.caption, weight: .bold)
                                 .foregroundStyle(.secondary)
                             HStack {
                                 ColorPicker("", selection: hexColorBinding(get: { elem.textStrokeColorHex }, set: { hex in
@@ -1008,14 +1008,14 @@ public struct QSLCardStudioView: View {
                                 .labelsHidden()
                                 Slider(value: elemBinding(id: selID, \.textStrokeWidthPt), in: 0...5.0, step: 0.2)
                                 Text(elem.textStrokeWidthPt < 0.05 ? "OFF" : String(format: "%.1fpt", elem.textStrokeWidthPt))
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption, monospacedDigit: true)
                                     .frame(width: 38, alignment: .trailing)
                             }
 
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Toggle("ドロップシャドウ (影)", isOn: elemBinding(id: selID, \.shadowEnabled))
-                                        .font(.caption.bold())
+                                        .appFont(.caption, weight: .bold)
                                     Spacer()
                                     if elem.shadowEnabled {
                                         ColorPicker("", selection: hexColorBinding(get: { elem.shadowColorHex }, set: { hex in
@@ -1028,20 +1028,20 @@ public struct QSLCardStudioView: View {
                                 if elem.shadowEnabled {
                                     HStack {
                                         Text("濃さ")
-                                            .font(.caption)
+                                            .appFont(.caption)
                                             .foregroundStyle(.secondary)
                                         Slider(value: elemBinding(id: selID, \.shadowOpacity), in: 0.1...1.0)
                                         Text("\(Int(elem.shadowOpacity * 100))%")
-                                            .font(.caption.monospacedDigit())
+                                            .appFont(.caption, monospacedDigit: true)
                                             .frame(width: 34, alignment: .trailing)
                                     }
                                     HStack {
                                         Text("ぼかし")
-                                            .font(.caption)
+                                            .appFont(.caption)
                                             .foregroundStyle(.secondary)
                                         Slider(value: elemBinding(id: selID, \.shadowRadiusPt), in: 0...10.0, step: 0.5)
                                         Text(String(format: "%.1f", elem.shadowRadiusPt))
-                                            .font(.caption.monospacedDigit())
+                                            .appFont(.caption, monospacedDigit: true)
                                             .frame(width: 30, alignment: .trailing)
                                     }
                                 }
@@ -1059,7 +1059,7 @@ public struct QSLCardStudioView: View {
                     }
                 } else {
                     Text("キャンバスまたは上のレイヤーから要素を選択すると位置や書式を編集できます。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
@@ -1169,7 +1169,7 @@ public struct QSLCardStudioView: View {
             store.showStatus("プリセット「\(preset.displayName)」を適用しました。")
         } label: {
             Text(preset.shortLabel)
-                .font(.caption)
+                .appFont(.caption)
                 .frame(maxWidth: .infinity)
         }
         .controlSize(.small)
@@ -1245,11 +1245,11 @@ public struct QSLCardStudioView: View {
     private func numberField(_ label: String, value: Binding<Double>) -> some View {
         HStack(spacing: 4) {
             Text(label)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             TextField("", value: value, format: .number.precision(.fractionLength(0...1)))
                 .textFieldStyle(.roundedBorder)
-                .font(.caption.monospacedDigit())
+                .appFont(.caption, monospacedDigit: true)
         }
     }
 

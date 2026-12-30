@@ -85,17 +85,17 @@ public struct QSOEditorSheet: View {
     private var headerBar: some View {
         HStack(spacing: 12) {
             Image(systemName: isNew ? "plus.circle.fill" : "pencil.circle.fill")
-                .font(.title2)
+                .appFont(.title2)
                 .foregroundStyle(.tint)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(isNew ? "新規QSO登録" : "QSO編集")
-                        .font(.title3.bold())
+                        .appFont(.title3, weight: .bold)
 
                     if !draft.callsign.trimmingCharacters(in: .whitespaces).isEmpty {
                         Text(draft.callsign.trimmingCharacters(in: .whitespaces).uppercased())
-                            .font(.system(.subheadline, design: .monospaced).bold())
+                            .appFont(.subheadline, weight: .bold, design: .monospaced)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
@@ -105,7 +105,7 @@ public struct QSOEditorSheet: View {
 
                 if !isNew {
                     Text("\(draft.band) / \(modeSelection) ・ \(RadioHelpers.formatDateTime(draft.qsoDateTime, timezone: timezone))")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -113,7 +113,7 @@ public struct QSOEditorSheet: View {
             Spacer()
 
             Text(timezone.shortLabel)
-                .font(.caption.bold())
+                .appFont(.caption, weight: .bold)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
@@ -134,7 +134,7 @@ public struct QSOEditorSheet: View {
 
             if isCallsignEmpty {
                 Text("コールサインを入力してください")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -177,7 +177,7 @@ public struct QSOEditorSheet: View {
                 fieldBox("周波数 (MHz)") {
                     TextField("例: 7.074", text: $frequencyText)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
+                        .appFont(.body, design: .monospaced)
                         .onChange(of: frequencyText) { _, val in
                             if let f = Double(val), let detected = RadioHelpers.band(forFrequencyMHz: f) {
                                 draft.band = detected
@@ -267,19 +267,19 @@ public struct QSOEditorSheet: View {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
                 GridRow {
                     Text("種別")
-                        .font(.caption.bold())
+                        .appFont(.caption, weight: .bold)
                         .foregroundStyle(.secondary)
                         .frame(width: 88, alignment: .leading)
                     Text("送信 (— / 予 / 送)")
-                        .font(.caption.bold())
+                        .appFont(.caption, weight: .bold)
                         .foregroundStyle(.secondary)
                         .frame(width: 132, alignment: .leading)
                     Text("受領 (— / 未 / 受)")
-                        .font(.caption.bold())
+                        .appFont(.caption, weight: .bold)
                         .foregroundStyle(.secondary)
                         .frame(width: 132, alignment: .leading)
                     Text("送付方法・種別")
-                        .font(.caption.bold())
+                        .appFont(.caption, weight: .bold)
                         .foregroundStyle(.secondary)
                 }
 
@@ -288,7 +288,7 @@ public struct QSOEditorSheet: View {
 
                 GridRow {
                     Text("紙QSL")
-                        .font(.callout.bold())
+                        .appFont(.callout, weight: .bold)
                         .frame(width: 88, alignment: .leading)
 
                     Picker("紙送", selection: Binding(
@@ -340,7 +340,7 @@ public struct QSOEditorSheet: View {
 
                 GridRow {
                     Text("eQSL")
-                        .font(.callout.bold())
+                        .appFont(.callout, weight: .bold)
                         .frame(width: 88, alignment: .leading)
 
                     Picker("eQSL送", selection: $draft.eqslStatus) {
@@ -358,13 +358,13 @@ public struct QSOEditorSheet: View {
                     .frame(width: 132)
 
                     Text("eQSL.cc")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 GridRow {
                     Text("LoTW")
-                        .font(.callout.bold())
+                        .appFont(.callout, weight: .bold)
                         .frame(width: 88, alignment: .leading)
 
                     Picker("LoTW送", selection: $draft.lotwStatus) {
@@ -382,13 +382,13 @@ public struct QSOEditorSheet: View {
                     .frame(width: 132)
 
                     Text("ARRL Logbook of The World")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 GridRow {
                     Text("汎用電子QSL")
-                        .font(.callout.bold())
+                        .appFont(.callout, weight: .bold)
                         .frame(width: 88, alignment: .leading)
 
                     Picker("汎用送", selection: $draft.customEqslStatus) {
@@ -406,7 +406,7 @@ public struct QSOEditorSheet: View {
                     .frame(width: 132)
 
                     Text("ClubLog / HamQTH 等")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -467,10 +467,10 @@ public struct QSOEditorSheet: View {
                     Image(systemName: "trophy")
                         .foregroundStyle(.secondary)
                     Text("アワード・コンテスト・DX詳細")
-                        .font(.headline)
+                        .appFont(.headline)
                     Spacer()
                     Text(count > 0 ? "入力済 \(count)項目" : "未入力")
-                        .font(.caption2.bold())
+                        .appFont(.caption2, weight: .bold)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(count > 0 ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
@@ -499,7 +499,7 @@ public struct QSOEditorSheet: View {
                 Image(systemName: icon)
                     .foregroundStyle(.secondary)
                 Text(title)
-                    .font(.headline)
+                    .appFont(.headline)
                 Spacer()
             }
             .padding(.horizontal, 14)
@@ -529,7 +529,7 @@ public struct QSOEditorSheet: View {
     private func fieldBox<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             content()
@@ -548,7 +548,7 @@ public struct QSOEditorSheet: View {
         fieldBox(label) {
             TextField(placeholder, text: text)
                 .textFieldStyle(.roundedBorder)
-                .font(monospaced ? (bold ? .system(.body, design: .monospaced).bold() : .system(.body, design: .monospaced)) : (bold ? .body.bold() : .body))
+                .appFont(.body, weight: bold ? .bold : .regular, design: monospaced ? .monospaced : .default)
                 .onChange(of: text.wrappedValue) { _, newValue in
                     guard uppercase else { return }
                     let upper = newValue.uppercased()

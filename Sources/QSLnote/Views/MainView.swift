@@ -25,7 +25,11 @@ public struct MainView: View {
                 .tag(section)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 225, max: 260)
+            .navigationSplitViewColumnWidth(
+                min: (200 * store.uiTextSize.scaleFactor).rounded(),
+                ideal: (225 * store.uiTextSize.scaleFactor).rounded(),
+                max: (270 * store.uiTextSize.scaleFactor).rounded()
+            )
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
                     SidebarGeoPathView(store: store)
@@ -35,16 +39,16 @@ public struct MainView: View {
                             Image(systemName: "antenna.radiowaves.left.and.right")
                                 .foregroundStyle(.secondary)
                             Text(store.stationProfile.myCallsign.isEmpty ? "自局未設定" : store.stationProfile.myCallsign)
-                                .font(.system(.caption, design: .monospaced).bold())
+                                .appFont(.caption, weight: .bold, design: .monospaced)
                             Spacer()
                             Text(store.stationProfile.displayTimezone.shortLabel)
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
                         }
                         Text("\(store.qsos.count) QSO / \(store.uniqueCallsignCount) 局")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 12)
@@ -58,7 +62,7 @@ public struct MainView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                         Text(report.summaryText)
-                            .font(.caption.bold())
+                            .appFont(.caption, weight: .bold)
                             .lineLimit(1)
                         Spacer()
                         Button("自局設定で確認・バックアップ") {
@@ -77,7 +81,7 @@ public struct MainView: View {
                         Image(systemName: "info.circle.fill")
                             .foregroundStyle(.blue)
                         Text("自局コールサインが未設定です。最初に「自局設定」を登録するとログ入力・QSLカードに自動反映されます。")
-                            .font(.caption)
+                            .appFont(.caption)
                             .lineLimit(1)
                         Spacer()
                         Button("自局設定を開く") {
@@ -114,13 +118,34 @@ public struct MainView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    ControlGroup {
+                        Button {
+                            store.decreaseUITextSize()
+                        } label: {
+                            Label("文字を小さく", systemImage: "textformat.size.smaller")
+                        }
+                        .disabled(!store.uiTextSize.canDecrease)
+                        .help("文字を小さくする（現在: \(store.uiTextSize.displayName)） [⌘-]")
+
+                        Button {
+                            store.increaseUITextSize()
+                        } label: {
+                            Label("文字を大きく", systemImage: "textformat.size.larger")
+                        }
+                        .disabled(!store.uiTextSize.canIncrease)
+                        .help("文字を大きくする（現在: \(store.uiTextSize.displayName)） [⌘+]")
+                    }
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let message = store.statusMessage {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                         Text(message)
-                            .font(.callout)
+                            .appFont(.callout)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -138,10 +163,10 @@ public struct MainView: View {
                         .overlay {
                             VStack(spacing: 8) {
                                 Image(systemName: "square.and.arrow.down.fill")
-                                    .font(.largeTitle)
+                                    .appFont(.largeTitle)
                                     .foregroundStyle(Color.accentColor)
                                 Text("ADIFファイル (.adi / .adif) をドロップしてインポート")
-                                    .font(.headline)
+                                    .appFont(.headline)
                             }
                         }
                         .padding(16)
@@ -162,6 +187,7 @@ public struct MainView: View {
             }
             return true
         }
+        .appTextScaling(store.uiTextSize)
         .sheet(isPresented: $store.isPresentingNewQSO) {
             QSOEditorSheet(
                 qso: store.newQSODraft(),
@@ -171,6 +197,7 @@ public struct MainView: View {
                 store.upsertQSO(saved)
                 store.showStatus("\(saved.callsign) との交信を記録しました。")
             }
+            .appTextScaling(store.uiTextSize)
         }
         .sheet(item: $store.editingQSO) { item in
             QSOEditorSheet(
@@ -181,6 +208,7 @@ public struct MainView: View {
                 store.upsertQSO(saved)
                 store.showStatus("\(saved.callsign) の交信を更新しました。")
             }
+            .appTextScaling(store.uiTextSize)
         }
         .alert("エラー", isPresented: Binding(
             get: { store.errorMessage != nil },
@@ -200,14 +228,14 @@ public struct MainView: View {
         case .logbook:
             if !store.qsos.isEmpty {
                 Text("\(store.qsos.count)")
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2, monospacedDigit: true)
                     .foregroundStyle(.secondary)
             }
         case .qslStudio:
             let queued = store.paperQueuedCount
             if queued > 0 {
                 Text("\(queued)")
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2, monospacedDigit: true)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Color.orange.opacity(0.2), in: Capsule())
@@ -217,7 +245,7 @@ public struct MainView: View {
             let queued = store.eqslQueuedCount
             if queued > 0 {
                 Text("\(queued)")
-                    .font(.caption2.monospacedDigit())
+                    .appFont(.caption2, monospacedDigit: true)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Color.blue.opacity(0.2), in: Capsule())

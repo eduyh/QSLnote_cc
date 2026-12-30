@@ -26,14 +26,26 @@ public struct StationSettingsView: View {
 
     public var body: some View {
         Form {
+            Section("表示・視認性") {
+                Picker("表示文字サイズ", selection: $store.uiTextSize) {
+                    ForEach(UITextSize.allCases) { size in
+                        Text(size.displayName).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("ツールバーの A− / A＋ または ⌘+ / ⌘-（標準に戻す: ⌘0）でも切り替えできます。QSLカード印刷の物理サイズには影響しません。")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("自局プロフィール (新規QSO・QSLカードに反映)") {
                 TextField("自局コールサイン", text: uppercasedBinding($draft.myCallsign))
-                    .font(.system(.body, design: .monospaced).bold())
+                    .appFont(.body, weight: .bold, design: .monospaced)
                 TextField("オペレーター名", text: $draft.operatorName)
                 TextField("常置場所 / QTH", text: $draft.myQth)
                 TextField("JCC / JCG (数字のみ可)", text: $draft.myJccJcg)
                 TextField("グリッドロケーター", text: uppercasedBinding($draft.myGridSquare))
-                    .font(.system(.body, design: .monospaced))
+                    .appFont(.body, design: .monospaced)
             }
 
             Section("デフォルト運用設備") {
@@ -53,9 +65,9 @@ public struct StationSettingsView: View {
                 TextField("使用アンテナ", text: $draft.defaultAntenna)
                 TextField("送信出力 (W)", text: $powerText)
                 TextField("デフォルトPOTA (移動時)", text: uppercasedBinding($draft.defaultPotaRef))
-                    .font(.system(.body, design: .monospaced))
+                    .appFont(.body, design: .monospaced)
                 TextField("デフォルトSOTA (山岳移動時)", text: uppercasedBinding($draft.defaultSotaRef))
-                    .font(.system(.body, design: .monospaced))
+                    .appFont(.body, design: .monospaced)
                 TextField("QSLカード標準メッセージ", text: $draft.defaultQslMessage)
             }
 
@@ -65,18 +77,18 @@ public struct StationSettingsView: View {
                 LabeledContent(store.jarlJCCUpdateService.isUsingDownloaded ? "取得済JARLデータ" : "内蔵JARLデータ") {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("市/特別区 \(counts.cities) ・ 政令区 \(counts.wards) ・ 郡 \(counts.guns) ・ 町村 \(counts.towns)")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         if store.jarlJCCUpdateService.isUsingDownloaded, let dt = store.jarlJCCUpdateService.updatedAt {
                             Text("最終更新: \(RadioHelpers.formatDateTime(dt, timezone: draft.displayTimezone))")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.blue)
                         }
                     }
                 }
                 LabeledContent("カスタム上書き / 追加") {
                     Text("\(store.jccJcgOverrides.count) 件")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption, monospacedDigit: true)
                         .foregroundStyle(store.jccJcgOverrides.isEmpty ? Color.secondary : Color.blue)
                 }
                 HStack(spacing: 10) {
@@ -95,16 +107,16 @@ public struct StationSettingsView: View {
                     .disabled(store.jarlJCCUpdateService.isUpdating)
                 }
                 if let err = store.jarlJCCUpdateService.errorMessage {
-                    Text(err).font(.caption2).foregroundStyle(.red)
+                    Text(err).appFont(.caption2).foregroundStyle(.red)
                 } else if let msg = store.jarlJCCUpdateService.statusMessage {
-                    Text(msg).font(.caption2).foregroundStyle(.green)
+                    Text(msg).appFont(.caption2).foregroundStyle(.green)
                 }
             }
 
             Section("運用プリセット (固定局・移動運用)") {
                 LabeledContent("登録済みプリセット") {
                     Text("\(store.stationPresets.count) 件")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption, monospacedDigit: true)
                         .foregroundStyle(store.stationPresets.isEmpty ? Color.secondary : Color.blue)
                 }
                 Button("運用プリセットを管理...") {
@@ -115,7 +127,7 @@ public struct StationSettingsView: View {
             Section("バンドプラン（日本国内・更新対応）") {
                 LabeledContent("現在のバンドプラン") {
                     Text(store.customBands.isEmpty ? "内蔵デフォルト (\(RadioHelpers.bands.count)バンド)" : "カスタム (\(store.customBands.count)バンド)")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(store.customBands.isEmpty ? Color.secondary : Color.blue)
                 }
                 Button("バンドプランを編集...") {
@@ -201,7 +213,7 @@ public struct StationSettingsView: View {
                 }
 
                 Text("※ 紙QSLを「なし / 不要」にすると送付方法も自動で「ノーカード」になります。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -212,7 +224,7 @@ public struct StationSettingsView: View {
                     }
                 }
                 Text("※ ADIFファイルの入出力は国際標準に従い常にUTCへ自動変換されます。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -244,7 +256,7 @@ public struct StationSettingsView: View {
                         HStack(spacing: 8) {
                             if hasQRZPassword {
                                 Label("Keychain保存済", systemImage: "lock.fill")
-                                    .font(.caption2.bold())
+                                    .appFont(.caption2, weight: .bold)
                                     .foregroundStyle(.green)
                             }
                             Button("Keychainに保存") {
@@ -275,7 +287,7 @@ public struct StationSettingsView: View {
                             }
                             if let msg = qrzTestMessage {
                                 Text(msg)
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(msg.contains("成功") ? .green : .orange)
                                     .lineLimit(1)
                             }
@@ -302,7 +314,7 @@ public struct StationSettingsView: View {
                         HStack(spacing: 8) {
                             if hasHamQTHPassword {
                                 Label("Keychain保存済", systemImage: "lock.fill")
-                                    .font(.caption2.bold())
+                                    .appFont(.caption2, weight: .bold)
                                     .foregroundStyle(.green)
                             }
                             Button("Keychainに保存") {
@@ -333,7 +345,7 @@ public struct StationSettingsView: View {
                             }
                             if let msg = hamQTHTestMessage {
                                 Text(msg)
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(msg.contains("成功") ? .green : .orange)
                                     .lineLimit(1)
                             }
@@ -348,7 +360,7 @@ public struct StationSettingsView: View {
                 Toggle("総務省 無線局等情報検索 Web-API を有効にする（国内局・無料）", isOn: $draft.lookupSettings.enableMICJapanLookup)
                 if draft.lookupSettings.enableMICJapanLookup {
                     Toggle("移動運用 (/1, /P 等) は常置場所を自動入力せず参考表示のみにする", isOn: $draft.lookupSettings.skipMICForPortableCallsigns)
-                        .font(.caption)
+                        .appFont(.caption)
                         .padding(.leading, 18)
                 }
 
@@ -363,7 +375,7 @@ public struct StationSettingsView: View {
                 let lookupSvc = store.callsignLookupService
                 VStack(alignment: .leading, spacing: 6) {
                     Text("キャッシュ: LoTW \(lookupSvc.lotwCount)件 (\(formatCacheDate(lookupSvc.lotwUpdatedAt))) ・ eQSL \(lookupSvc.eqslCount)件 (\(formatCacheDate(lookupSvc.eqslUpdatedAt))) ・ cty.dat \(lookupSvc.ctyEntityCount)件 (\(lookupSvc.isUsingDownloadedCTY ? formatCacheDate(lookupSvc.ctyUpdatedAt) : "内蔵"))")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2, monospacedDigit: true)
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 8) {
@@ -392,22 +404,22 @@ public struct StationSettingsView: View {
                         .disabled(lookupSvc.isUpdatingCaches)
 
                         if let err = lookupSvc.cacheErrorMessage {
-                            Text(err).font(.caption2).foregroundStyle(.red).lineLimit(1)
+                            Text(err).appFont(.caption2).foregroundStyle(.red).lineLimit(1)
                         } else if let msg = lookupSvc.cacheStatusMessage {
-                            Text(msg).font(.caption2).foregroundStyle(.green).lineLimit(1)
+                            Text(msg).appFont(.caption2).foregroundStyle(.green).lineLimit(1)
                         }
                     }
                 }
 
                 Text("※ QRZ / HamQTH のパスワードは macOS Keychain に暗号化保存され、SQLite や Git には一切含まれません。")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
             }
 
             Section {
                 HStack {
                     Text("※ 入力内容はこの画面を離れると自動保存され、新規ログ入力にも即座に反映されます。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("自局設定を保存") {
@@ -420,7 +432,7 @@ public struct StationSettingsView: View {
             Section("データベース・バックアップ") {
                 LabeledContent("SQLiteファイル") {
                     Text(store.databasePath)
-                        .font(.caption.monospaced())
+                        .appFont(.caption, design: .monospaced)
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -431,18 +443,18 @@ public struct StationSettingsView: View {
                             Image(systemName: report.hasIssues ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
                                 .foregroundStyle(report.hasIssues ? .orange : .green)
                             Text(report.summaryText)
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(report.hasIssues ? .orange : .secondary)
                         }
                     }
                     LabeledContent("最終チェック") {
                         Text(RadioHelpers.formatDateTime(report.checkedAt, timezone: draft.displayTimezone))
-                            .font(.caption.monospacedDigit())
+                            .appFont(.caption, monospacedDigit: true)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Text("自局設定・交信ログ・カード背景画像は ~/Library/Application Support/QSLnote/ に分離保存されるため、Gitリポジトリには含まれません。")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 12) {
@@ -479,12 +491,15 @@ public struct StationSettingsView: View {
         .navigationTitle("自局設定")
         .sheet(isPresented: $isPresentingJCCEditor) {
             JCCJCGEditorSheet(store: store)
+                .appTextScaling(store.uiTextSize)
         }
         .sheet(isPresented: $isPresentingPresetEditor) {
             StationPresetEditorSheet(store: store)
+                .appTextScaling(store.uiTextSize)
         }
         .sheet(isPresented: $isPresentingBandPlanEditor) {
             BandPlanEditorSheet(store: store)
+                .appTextScaling(store.uiTextSize)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

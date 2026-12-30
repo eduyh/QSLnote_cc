@@ -3,6 +3,7 @@ import QSLnoteCore
 
 /// Compact 3-state badge button for QSL outgoing status: `—` (none) → `予` (queued) → `送` (sent).
 public struct QSLStatusBadgeButton: View {
+    @Environment(\.uiTextSize) private var uiTextSize
     public let status: QSLSendStatus
     public let prefixLabel: String
     public let compact: Bool
@@ -44,9 +45,12 @@ public struct QSLStatusBadgeButton: View {
             onCycle()
         } label: {
             Text(status.shortLabel)
-                .font(.system(size: compact ? 10 : 11, weight: .bold))
+                .appFont(size: compact ? 10 : 11, weight: .bold)
                 .foregroundStyle(foregroundColor)
-                .frame(width: compact ? 22 : 26, height: compact ? 17 : 19)
+                .frame(
+                    width: ((compact ? 22 : 26) * uiTextSize.scaleFactor).rounded(),
+                    height: ((compact ? 17 : 19) * uiTextSize.scaleFactor).rounded()
+                )
                 .background(backgroundColor, in: RoundedRectangle(cornerRadius: 4))
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
@@ -74,6 +78,7 @@ public struct QSLStatusBadgeButton: View {
 
 /// Compact 3-state badge button for QSL incoming status: `—` (none) → `未` (pending) → `受` (received).
 public struct QSLReceiveBadgeButton: View {
+    @Environment(\.uiTextSize) private var uiTextSize
     public let status: QSLReceiveStatus
     public let prefixLabel: String
     public let compact: Bool
@@ -115,9 +120,12 @@ public struct QSLReceiveBadgeButton: View {
             onCycle()
         } label: {
             Text(status.shortLabel)
-                .font(.system(size: compact ? 10 : 11, weight: .bold))
+                .appFont(size: compact ? 10 : 11, weight: .bold)
                 .foregroundStyle(foregroundColor)
-                .frame(width: compact ? 22 : 26, height: compact ? 17 : 19)
+                .frame(
+                    width: ((compact ? 22 : 26) * uiTextSize.scaleFactor).rounded(),
+                    height: ((compact ? 17 : 19) * uiTextSize.scaleFactor).rounded()
+                )
                 .background(backgroundColor, in: RoundedRectangle(cornerRadius: 4))
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
@@ -172,7 +180,7 @@ public struct QSLCompactControl: View {
         HStack(spacing: compact ? 3 : 4) {
             if let title {
                 Text(title)
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                     .foregroundStyle(.secondary)
             }
             QSLStatusBadgeButton(

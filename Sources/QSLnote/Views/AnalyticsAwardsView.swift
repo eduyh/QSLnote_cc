@@ -89,7 +89,7 @@ public struct AnalyticsAwardsView: View {
                 Spacer()
 
                 Text("対象: \(currentReport.overview.filteredTotalQSOs) QSO / \(currentReport.overview.filteredUniqueCalls) 局")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption, monospacedDigit: true)
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14)
@@ -101,12 +101,12 @@ public struct AnalyticsAwardsView: View {
                 VStack(spacing: 12) {
                     Spacer()
                     Image(systemName: "chart.bar.xaxis")
-                        .font(.system(size: 42))
+                        .appFont(size: 42)
                         .foregroundStyle(.secondary)
                     Text("交信ログがまだありません")
-                        .font(.headline)
+                        .appFont(.headline)
                     Text("「ログ入力」から交信を記録するか、サンプルデータを読み込むと各種集計・アワード進捗が表示されます。")
-                        .font(.callout)
+                        .appFont(.callout)
                         .foregroundStyle(.secondary)
                     Button("サンプルデータを読み込む") {
                         store.loadSampleData()
@@ -148,13 +148,13 @@ private struct AnalyticsKPICard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption2.bold())
+                .appFont(.caption2, weight: .bold)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(.title2, design: .monospaced).bold())
+                .appFont(.title2, weight: .bold, design: .monospaced)
                 .foregroundStyle(color)
             Text(subtitle)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -213,28 +213,28 @@ private struct OverviewRankingTab: View {
                 HStack(alignment: .top, spacing: 12) {
                     GroupBox("交信トップ5 (コールサイン)") {
                         if overview.topCallsigns.isEmpty {
-                            Text("該当データなし").font(.caption).foregroundStyle(.secondary).padding(8)
+                            Text("該当データなし").appFont(.caption).foregroundStyle(.secondary).padding(8)
                         } else {
                             VStack(spacing: 6) {
                                 ForEach(Array(overview.topCallsigns.enumerated()), id: \.element.id) { idx, item in
                                     HStack(spacing: 8) {
                                         Text("\(idx + 1)")
-                                            .font(.caption.monospacedDigit().bold())
+                                            .appFont(.caption, weight: .bold, monospacedDigit: true)
                                             .frame(width: 20)
                                             .foregroundStyle(idx == 0 ? .orange : .secondary)
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(item.callsign)
-                                                .font(.system(.callout, design: .monospaced).bold())
+                                                .appFont(.callout, weight: .bold, design: .monospaced)
                                             if !item.bands.isEmpty {
                                                 Text(item.bands.joined(separator: " "))
-                                                    .font(.caption2)
+                                                    .appFont(.caption2)
                                                     .foregroundStyle(.secondary)
                                                     .lineLimit(1)
                                             }
                                         }
                                         Spacer()
                                         Text("\(item.qsoCount) QSO")
-                                            .font(.system(.caption, design: .monospaced).bold())
+                                            .appFont(.caption, weight: .bold, design: .monospaced)
                                     }
                                     if idx < overview.topCallsigns.count - 1 {
                                         Divider()
@@ -255,7 +255,7 @@ private struct OverviewRankingTab: View {
                             if !overview.prefectureCounts.isEmpty {
                                 Divider().padding(.vertical, 2)
                                 Text("都道府県 トップ10")
-                                    .font(.caption2.bold())
+                                    .appFont(.caption2, weight: .bold)
                                     .foregroundStyle(.secondary)
                                 let maxPref = max(1, overview.prefectureCounts.map(\.count).max() ?? 1)
                                 ForEach(overview.prefectureCounts.prefix(10)) { item in
@@ -271,7 +271,7 @@ private struct OverviewRankingTab: View {
                 HStack(alignment: .top, spacing: 12) {
                     GroupBox("プレフィックス別集計 (トップ12)") {
                         if overview.prefixCounts.isEmpty {
-                            Text("該当データなし").font(.caption).foregroundStyle(.secondary).padding(8)
+                            Text("該当データなし").appFont(.caption).foregroundStyle(.secondary).padding(8)
                         } else {
                             let maxPre = max(1, overview.prefixCounts.map(\.count).max() ?? 1)
                             VStack(spacing: 5) {
@@ -287,11 +287,11 @@ private struct OverviewRankingTab: View {
                     GroupBox("GL別集計 (4桁 トップ12)") {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("ユニーク: 4桁 \(overview.grid4UniqueCount) / 6桁 \(overview.grid6UniqueCount)")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.secondary)
                             if overview.grid4Counts.isEmpty {
                                 Text("GLが記録された交信がありません")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                                     .padding(.vertical, 6)
                             } else {
@@ -319,7 +319,7 @@ private struct OverviewRankingTab: View {
     private func countBarRow(label: String, count: Int, cfm: Int, maxCount: Int, color: Color, monospacedLabel: Bool = false) -> some View {
         HStack(spacing: 8) {
             Text(label)
-                .font(monospacedLabel ? .system(.caption, design: .monospaced).bold() : .caption)
+                .appFont(.caption, weight: monospacedLabel ? .bold : .regular, design: monospacedLabel ? .monospaced : .default)
                 .frame(width: 68, alignment: .leading)
                 .lineLimit(1)
             GeometryReader { geo in
@@ -334,7 +334,7 @@ private struct OverviewRankingTab: View {
             }
             .frame(height: 10)
             Text("\(count) (CFM \(cfm))")
-                .font(.system(size: 10, design: .monospaced))
+                .appFont(size: 10, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .frame(width: 78, alignment: .trailing)
         }
@@ -347,7 +347,7 @@ private struct TrendBarChartView: View {
     var body: some View {
         if buckets.isEmpty {
             Text("表示するデータがありません")
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -356,7 +356,7 @@ private struct TrendBarChartView: View {
                 ForEach(buckets) { bucket in
                     VStack(spacing: 3) {
                         Text(bucket.count > 0 ? "\(bucket.count)" : "")
-                            .font(.system(size: 9, design: .monospaced))
+                            .appFont(size: 9, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .frame(height: 12)
                         GeometryReader { geo in
@@ -371,7 +371,7 @@ private struct TrendBarChartView: View {
                             }
                         }
                         Text(bucket.label)
-                            .font(.system(size: buckets.count > 20 ? 8 : 10))
+                            .appFont(size: buckets.count > 20 ? 8 : 10)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
@@ -390,22 +390,22 @@ private struct BandModeMatrixView: View {
 
     var body: some View {
         if matrix.bands.isEmpty || matrix.modes.isEmpty {
-            Text("該当データなし").font(.caption).foregroundStyle(.secondary).padding(6)
+            Text("該当データなし").appFont(.caption).foregroundStyle(.secondary).padding(6)
         } else {
             ScrollView(.horizontal, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 0) {
                     // Header
                     HStack(spacing: 0) {
                         Text("バンド")
-                            .font(.caption2.bold())
+                            .appFont(.caption2, weight: .bold)
                             .frame(width: 72, alignment: .leading)
                         ForEach(matrix.modes, id: \.self) { m in
                             Text(m)
-                                .font(.caption2.bold())
+                                .appFont(.caption2, weight: .bold)
                                 .frame(width: 58, alignment: .trailing)
                         }
                         Text("合計")
-                            .font(.caption2.bold())
+                            .appFont(.caption2, weight: .bold)
                             .frame(width: 60, alignment: .trailing)
                     }
                     .padding(.vertical, 5)
@@ -415,17 +415,17 @@ private struct BandModeMatrixView: View {
                     ForEach(matrix.bands, id: \.self) { b in
                         HStack(spacing: 0) {
                             Text(b)
-                                .font(.system(.caption, design: .monospaced).bold())
+                                .appFont(.caption, weight: .bold, design: .monospaced)
                                 .frame(width: 72, alignment: .leading)
                             ForEach(matrix.modes, id: \.self) { m in
                                 let cnt = matrix.count(band: b, mode: m)
                                 Text(cnt > 0 ? "\(cnt)" : "·")
-                                    .font(.system(.caption, design: .monospaced))
+                                    .appFont(.caption, design: .monospaced)
                                     .foregroundStyle(cnt > 0 ? .primary : .tertiary)
                                     .frame(width: 58, alignment: .trailing)
                             }
                             Text("\(matrix.bandTotals[b] ?? 0)")
-                                .font(.system(.caption, design: .monospaced).bold())
+                                .appFont(.caption, weight: .bold, design: .monospaced)
                                 .foregroundStyle(.blue)
                                 .frame(width: 60, alignment: .trailing)
                         }
@@ -437,16 +437,16 @@ private struct BandModeMatrixView: View {
                     // Grand total row
                     HStack(spacing: 0) {
                         Text("合計")
-                            .font(.caption2.bold())
+                            .appFont(.caption2, weight: .bold)
                             .frame(width: 72, alignment: .leading)
                         ForEach(matrix.modes, id: \.self) { m in
                             Text("\(matrix.modeTotals[m] ?? 0)")
-                                .font(.system(.caption, design: .monospaced).bold())
+                                .appFont(.caption, weight: .bold, design: .monospaced)
                                 .foregroundStyle(.blue)
                                 .frame(width: 58, alignment: .trailing)
                         }
                         Text("\(matrix.grandTotal)")
-                            .font(.system(.caption, design: .monospaced).bold())
+                            .appFont(.caption, weight: .bold, design: .monospaced)
                             .frame(width: 60, alignment: .trailing)
                     }
                     .padding(.vertical, 5)
@@ -508,7 +508,7 @@ private struct POTASOTASummaryTab: View {
                 Spacer()
                 if !store.awardCatalogService.hasAnyData {
                     Text("※ 便利ツールでPOTA/SOTA公式CSVを取得すると名称・標高・ポイントが自動表示されます。")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -536,13 +536,13 @@ private struct POTASOTASummaryTab: View {
         Table(rows) {
             TableColumn("日付 (UTC)") { (row: ActivationSessionRow) in
                 Text(row.utcDate)
-                    .font(.system(.callout, design: .monospaced))
+                    .appFont(.callout, design: .monospaced)
             }
             .width(min: 95, ideal: 105)
 
             TableColumn("番号") { (row: ActivationSessionRow) in
                 Text(row.reference)
-                    .font(.system(.callout, design: .monospaced).bold())
+                    .appFont(.callout, weight: .bold, design: .monospaced)
                     .textSelection(.enabled)
             }
             .width(min: 95, ideal: 112)
@@ -550,11 +550,11 @@ private struct POTASOTASummaryTab: View {
             TableColumn("名称 / 地域") { (row: ActivationSessionRow) in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.name.isEmpty ? "—" : row.name)
-                        .font(.callout)
+                        .appFont(.callout)
                         .lineLimit(1)
                     if !row.region.isEmpty {
                         Text(row.region)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -564,21 +564,21 @@ private struct POTASOTASummaryTab: View {
 
             TableColumn("QSO数") { (row: ActivationSessionRow) in
                 Text("\(row.qsoCount) / \(row.requiredQSOs)")
-                    .font(.system(.callout, design: .monospaced).bold())
+                    .appFont(.callout, weight: .bold, design: .monospaced)
             }
             .width(82)
 
             TableColumn("判定") { (row: ActivationSessionRow) in
                 if row.isValid {
                     Text("✓ 有効")
-                        .font(.caption2.bold())
+                        .appFont(.caption2, weight: .bold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.green.opacity(0.16), in: Capsule())
                         .foregroundStyle(.green)
                 } else {
                     Text("あと \(row.remainingQSOs) 局")
-                        .font(.caption2.bold())
+                        .appFont(.caption2, weight: .bold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.orange.opacity(0.16), in: Capsule())
@@ -591,10 +591,10 @@ private struct POTASOTASummaryTab: View {
                 HStack(spacing: 6) {
                     if showSOTAFields {
                         if let alt = row.altitudeMeters {
-                            Text("\(alt)m").font(.caption.monospacedDigit())
+                            Text("\(alt)m").appFont(.caption, monospacedDigit: true)
                         }
                         if let pt = row.points {
-                            Text("\(pt)pt").font(.caption2.bold()).foregroundStyle(.orange)
+                            Text("\(pt)pt").appFont(.caption2, weight: .bold).foregroundStyle(.orange)
                         }
                     }
                     if let url = row.primaryWebURL {
@@ -616,7 +616,7 @@ private struct POTASOTASummaryTab: View {
         Table(rows) {
             TableColumn("番号 / 名称") { (row: AwardEntityCountRow) in
                 Text(row.key)
-                    .font(.system(.callout, design: .monospaced).bold())
+                    .appFont(.callout, weight: .bold, design: .monospaced)
                     .textSelection(.enabled)
             }
             .width(min: 110, ideal: 140)
@@ -624,11 +624,11 @@ private struct POTASOTASummaryTab: View {
             TableColumn("詳細") { (row: AwardEntityCountRow) in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.name.isEmpty ? "—" : row.name)
-                        .font(.callout)
+                        .appFont(.callout)
                         .lineLimit(1)
                     if !row.region.isEmpty {
                         Text(row.region)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -638,7 +638,7 @@ private struct POTASOTASummaryTab: View {
 
             TableColumn("QSO / CFM") { (row: AwardEntityCountRow) in
                 Text("\(row.qsoCount) / \(row.confirmedCount)")
-                    .font(.system(.callout, design: .monospaced))
+                    .appFont(.callout, design: .monospaced)
             }
             .width(96)
 
@@ -646,14 +646,14 @@ private struct POTASOTASummaryTab: View {
                 HStack(spacing: 6) {
                     if showSOTAFields {
                         if let alt = row.altitudeMeters {
-                            Text("\(alt)m").font(.caption.monospacedDigit())
+                            Text("\(alt)m").appFont(.caption, monospacedDigit: true)
                         }
                         if let pt = row.points {
-                            Text("\(pt)pt").font(.caption2.bold()).foregroundStyle(.orange)
+                            Text("\(pt)pt").appFont(.caption2, weight: .bold).foregroundStyle(.orange)
                         }
                     } else {
                         Text(RadioHelpers.formatDateTime(row.lastQSO, timezone: store.stationProfile.displayTimezone))
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2, monospacedDigit: true)
                             .foregroundStyle(.secondary)
                     }
                     if let url = row.primaryWebURL {
@@ -747,7 +747,7 @@ private struct DomesticAwardsTab: View {
                             ProgressView(value: Double(stats.wajaWorkedCount), total: 47.0)
                                 .frame(maxWidth: 260)
                             Text("WKD \(stats.wajaWorkedCount)/47 / CFM \(stats.wajaConfirmedCount)/47")
-                                .font(.caption.monospacedDigit())
+                                .appFont(.caption, monospacedDigit: true)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Picker("表示", selection: $wajaFilter) {
@@ -768,12 +768,12 @@ private struct DomesticAwardsTab: View {
                                         .fill(pref.isConfirmed ? Color.green : (pref.isWorked ? Color.blue : Color.secondary.opacity(0.25)))
                                         .frame(width: 7, height: 7)
                                     Text(pref.label)
-                                        .font(.caption2.bold())
+                                        .appFont(.caption2, weight: .bold)
                                         .lineLimit(1)
                                     Spacer()
                                     if pref.qsoCount > 0 {
                                         Text("\(pref.qsoCount)")
-                                            .font(.system(size: 9, design: .monospaced))
+                                            .appFont(size: 9, design: .monospaced)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
@@ -812,24 +812,24 @@ private struct DomesticAwardsTab: View {
                         Table(filteredCodes) {
                             TableColumn("コード") { (row: AwardCodeStatusRow) in
                                 Text(row.code)
-                                    .font(.system(.caption, design: .monospaced).bold())
+                                    .appFont(.caption, weight: .bold, design: .monospaced)
                             }
                             .width(105)
 
                             TableColumn("自治体名") { (row: AwardCodeStatusRow) in
                                 Text(row.areaName.isEmpty ? "—" : row.areaName)
-                                    .font(.caption)
+                                    .appFont(.caption)
                             }
                             .width(min: 180, ideal: 260)
 
                             TableColumn("QSO数") { (row: AwardCodeStatusRow) in
-                                Text("\(row.qsoCount)").font(.system(.caption, design: .monospaced))
+                                Text("\(row.qsoCount)").appFont(.caption, design: .monospaced)
                             }
                             .width(70)
 
                             TableColumn("状態") { (row: AwardCodeStatusRow) in
                                 Text(row.isConfirmed ? "CFM (\(row.confirmedCount))" : "WKD")
-                                    .font(.caption2.bold())
+                                    .appFont(.caption2, weight: .bold)
                                     .foregroundStyle(row.isConfirmed ? .green : .blue)
                             }
                             .width(90)
@@ -867,33 +867,33 @@ private struct DomesticAwardsTab: View {
                             Spacer()
 
                             Text("VUCC目安 (4桁CFM): \(stats.grid4ConfirmedCount)/100")
-                                .font(.caption2.monospacedDigit())
+                                .appFont(.caption2, monospacedDigit: true)
                                 .foregroundStyle(.secondary)
                         }
 
                         Table(filteredGrids) {
                             TableColumn("GL") { (row: GridLocatorStatRow) in
                                 Text(row.grid)
-                                    .font(.system(.caption, design: .monospaced).bold())
+                                    .appFont(.caption, weight: .bold, design: .monospaced)
                                     .textSelection(.enabled)
                             }
                             .width(90)
 
                             TableColumn("QSO数") { (row: GridLocatorStatRow) in
                                 Text("\(row.qsoCount)")
-                                    .font(.system(.caption, design: .monospaced))
+                                    .appFont(.caption, design: .monospaced)
                             }
                             .width(65)
 
                             TableColumn("局数") { (row: GridLocatorStatRow) in
                                 Text("\(row.uniqueCallsigns)")
-                                    .font(.system(.caption, design: .monospaced))
+                                    .appFont(.caption, design: .monospaced)
                             }
                             .width(60)
 
                             TableColumn("バンド") { (row: GridLocatorStatRow) in
                                 Text(row.bands.joined(separator: " "))
-                                    .font(.system(.caption2, design: .monospaced))
+                                    .appFont(.caption2, design: .monospaced)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -901,14 +901,14 @@ private struct DomesticAwardsTab: View {
 
                             TableColumn("代表QTH") { (row: GridLocatorStatRow) in
                                 Text(row.sampleQTH.isEmpty ? "—" : row.sampleQTH)
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .lineLimit(1)
                             }
                             .width(min: 150, ideal: 220)
 
                             TableColumn("状態") { (row: GridLocatorStatRow) in
                                 Text(row.isConfirmed ? "CFM (\(row.confirmedCount))" : "WKD")
-                                    .font(.caption2.bold())
+                                    .appFont(.caption2, weight: .bold)
                                     .foregroundStyle(row.isConfirmed ? .green : .blue)
                             }
                             .width(90)
@@ -926,18 +926,18 @@ private struct DomesticAwardsTab: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(slot.label)
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                 Spacer()
                 Text(slot.isConfirmed ? "CFM" : (slot.isWorked ? "WKD" : "—"))
-                    .font(.system(size: 9, weight: .bold))
+                    .appFont(size: 9, weight: .bold)
                     .foregroundStyle(slot.isConfirmed ? .green : (slot.isWorked ? .blue : .secondary))
             }
             Text(slot.sublabel)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text("QSO \(slot.qsoCount) / CFM \(slot.confirmedCount)")
-                .font(.system(size: 9, design: .monospaced))
+                .appFont(size: 9, design: .monospaced)
                 .foregroundStyle(.secondary)
         }
         .padding(8)
@@ -976,12 +976,12 @@ private struct DXAwardsTab: View {
                         ForEach(stats.wacContinents) { c in
                             VStack(spacing: 3) {
                                 Text(c.label)
-                                    .font(.headline.bold())
+                                    .appFont(.headline, weight: .bold)
                                 Text(c.sublabel)
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                                 Text(c.isConfirmed ? "CFM \(c.confirmedCount)" : (c.isWorked ? "WKD \(c.qsoCount)" : "未交信"))
-                                    .font(.caption2.bold())
+                                    .appFont(.caption2, weight: .bold)
                                     .foregroundStyle(c.isConfirmed ? .green : (c.isWorked ? .blue : .secondary))
                             }
                             .frame(maxWidth: .infinity)
@@ -1017,21 +1017,21 @@ private struct DXAwardsTab: View {
         Group {
             if rows.isEmpty {
                 Text(emptyText)
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 100)
             } else {
                 Table(rows) {
                     TableColumn("項目") { (row: CategoryCountItem) in
-                        Text(row.label).font(.caption).lineLimit(1)
+                        Text(row.label).appFont(.caption).lineLimit(1)
                     }
                     TableColumn("QSO") { (row: CategoryCountItem) in
-                        Text("\(row.count)").font(.system(.caption, design: .monospaced))
+                        Text("\(row.count)").appFont(.caption, design: .monospaced)
                     }
                     .width(56)
                     TableColumn("CFM") { (row: CategoryCountItem) in
                         Text("\(row.confirmedCount)")
-                            .font(.system(.caption, design: .monospaced).bold())
+                            .appFont(.caption, weight: .bold, design: .monospaced)
                             .foregroundStyle(row.confirmedCount > 0 ? .green : .secondary)
                     }
                     .width(56)
@@ -1054,12 +1054,12 @@ private struct ContestSummaryTab: View {
             VStack(spacing: 12) {
                 Spacer()
                 Image(systemName: "flag.checkered")
-                    .font(.system(size: 40))
+                    .appFont(size: 40)
                     .foregroundStyle(.secondary)
                 Text("コンテストログがありません")
-                    .font(.headline)
+                    .appFont(.headline)
                 Text("交信ログにコンテスト名（CONTEST_ID）が記録されていると、自動で大会別の局数・重複・マルチプライヤーが集計されます。")
-                    .font(.callout)
+                    .appFont(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Spacer()
@@ -1071,46 +1071,46 @@ private struct ContestSummaryTab: View {
                 Table(contests, selection: $selectedContestID) {
                     TableColumn("コンテスト名") { (row: ContestSummaryRow) in
                         Text(row.contestId)
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                     }
                     .width(min: 140, ideal: 200)
 
                     TableColumn("期間") { (row: ContestSummaryRow) in
                         Text("\(RadioHelpers.formatDateTime(row.firstQSO, timezone: store.stationProfile.displayTimezone)) 〜 \(RadioHelpers.formatDateTime(row.lastQSO, timezone: store.stationProfile.displayTimezone))")
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2, monospacedDigit: true)
                             .foregroundStyle(.secondary)
                     }
                     .width(min: 190, ideal: 230)
 
                     TableColumn("総QSO") { (row: ContestSummaryRow) in
                         Text("\(row.totalQSOs)")
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                     }
                     .width(66)
 
                     TableColumn("ユニーク局") { (row: ContestSummaryRow) in
                         Text("\(row.uniqueCalls)")
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                     }
                     .width(80)
 
                     TableColumn("重複") { (row: ContestSummaryRow) in
                         Text("\(row.duplicateCount)")
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                             .foregroundStyle(row.duplicateCount > 0 ? .orange : .secondary)
                     }
                     .width(56)
 
                     TableColumn("マルチ (SRX)") { (row: ContestSummaryRow) in
                         Text("\(row.multiplierCount)")
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                             .foregroundStyle(.blue)
                     }
                     .width(84)
 
                     TableColumn("バンド内訳") { (row: ContestSummaryRow) in
                         Text(row.bandCounts.map { "\($0.label):\($0.count)" }.joined(separator: " "))
-                            .font(.caption2.monospacedDigit())
+                            .appFont(.caption2, monospacedDigit: true)
                             .lineLimit(1)
                     }
                     .width(min: 130, ideal: 200)
@@ -1122,7 +1122,7 @@ private struct ContestSummaryTab: View {
                     if let cid = selectedContestID,
                        let row = contests.first(where: { $0.id == cid }) {
                         Text("選択中: \(row.contestId) (\(row.totalQSOs) QSO)")
-                            .font(.caption.bold())
+                            .appFont(.caption, weight: .bold)
                         Spacer()
                         Button("ADIF書出") {
                             let idSet = Set(row.qsoIDs)
@@ -1140,7 +1140,7 @@ private struct ContestSummaryTab: View {
                         .controlSize(.small)
                     } else {
                         Text("表からコンテストを選択すると、その大会のログを ADIF / CSV で書き出せます。")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
                     }

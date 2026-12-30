@@ -29,15 +29,15 @@ public struct BandPlanEditorSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("バンドプラン編集（日本国内・カスタム）")
-                        .font(.title3.bold())
+                        .appFont(.title3, weight: .bold)
                     Text("法改正や最新のアマチュア無線バンドプラン（総務省告示・JARL公開情報）に合わせて自由に更新できます。内蔵値は参考値です。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if !store.customBands.isEmpty {
                     Text("カスタム適用中")
-                        .font(.caption2.bold())
+                        .appFont(.caption2, weight: .bold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.blue.opacity(0.16), in: Capsule())
@@ -58,16 +58,16 @@ public struct BandPlanEditorSheet: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(def.menuLabel)
-                                        .font(.system(.callout, design: .monospaced).bold())
+                                        .appFont(.callout, weight: .bold, design: .monospaced)
                                     Text(def.japanEdgeLabel)
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
                                 Spacer()
                                 if let note = def.japanLicenseNote, !note.isEmpty {
                                     Text(note)
-                                        .font(.system(size: 9, weight: .bold))
+                                        .appFont(size: 9, weight: .bold)
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 1)
                                         .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 3))
@@ -88,13 +88,13 @@ public struct BandPlanEditorSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let idx = selectedIndex, idx < workingBands.count {
                         Text("編集中: \(workingBands[idx].name)")
-                            .font(.headline)
+                            .appFont(.headline)
 
                         HStack(spacing: 10) {
                             field("バンド名", width: 100) {
                                 TextField("70cm", text: $bandName)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(.system(.body, design: .monospaced))
+                                    .appFont(.body, design: .monospaced)
                             }
                             field("メニュー表示", width: 120) {
                                 TextField("430MHz", text: $freqLabel)
@@ -106,24 +106,24 @@ public struct BandPlanEditorSheet: View {
                             field("下限 (MHz)") {
                                 TextField("430.0", text: $lowerMHzText)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(.system(.body, design: .monospaced))
+                                    .appFont(.body, design: .monospaced)
                             }
                             field("上限 (MHz)") {
                                 TextField("440.0", text: $upperMHzText)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(.system(.body, design: .monospaced))
+                                    .appFont(.body, design: .monospaced)
                             }
                             field("標準 (MHz)") {
                                 TextField("433.0", text: $defaultMHzText)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(.system(.body, design: .monospaced))
+                                    .appFont(.body, design: .monospaced)
                             }
                         }
 
                         field("バンドエッジ表示") {
                             TextField("430.000 - 440.000 MHz", text: $japanEdgeLabel)
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(.body, design: .monospaced))
+                                .appFont(.body, design: .monospaced)
                         }
 
                         field("資格制限注釈（任意・空欄で制限なし）") {
@@ -214,7 +214,7 @@ public struct BandPlanEditorSheet: View {
 
     private func field<Content: View>(_ label: String, width: CGFloat? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
+            Text(label).appFont(.caption2).foregroundStyle(.secondary)
             content()
         }
         .frame(width: width)

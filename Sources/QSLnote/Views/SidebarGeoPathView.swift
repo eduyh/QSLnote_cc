@@ -28,14 +28,14 @@ public struct SidebarGeoPathView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "location.north.line")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(Color.accentColor)
                     Text("距離・方位 / ミニマップ")
-                        .font(.caption2.bold())
+                        .appFont(.caption2, weight: .bold)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9))
+                        .appFont(size: 9)
                         .foregroundStyle(.tertiary)
                 }
                 .contentShape(Rectangle())
@@ -51,11 +51,11 @@ public struct SidebarGeoPathView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 4) {
                             Text(ctx.callsign.isEmpty ? "相手局" : ctx.callsign)
-                                .font(.system(.caption2, design: .monospaced).bold())
+                                .appFont(.caption2, weight: .bold, design: .monospaced)
                                 .lineLimit(1)
                             Spacer()
                             Text(ctx.theirGridSquare.uppercased())
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .appFont(size: 9, weight: .bold, design: .monospaced)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 1)
                                 .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
@@ -76,7 +76,7 @@ public struct SidebarGeoPathView: View {
                                 useSatelliteMap.toggle()
                             } label: {
                                 Image(systemName: useSatelliteMap ? "globe.asia.australia.fill" : "map")
-                                    .font(.system(size: 11))
+                                    .appFont(size: 11)
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
@@ -99,33 +99,33 @@ public struct SidebarGeoPathView: View {
                         if let path {
                             HStack(spacing: 6) {
                                 Text(String(format: "%.1f km", path.distanceKm))
-                                    .font(.system(.caption, design: .monospaced).bold())
+                                    .appFont(.caption, weight: .bold, design: .monospaced)
                                 Spacer()
                                 Text(String(format: "SP %.0f° %@", path.shortPathAzimuthDeg, shortCompass(path.compassLabel)))
-                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .appFont(size: 10, weight: .medium, design: .monospaced)
                                     .foregroundStyle(.secondary)
                             }
                             HStack {
                                 if !ctx.theirQth.isEmpty {
                                     Text(ctx.theirQth)
-                                        .font(.system(size: 9))
+                                        .appFont(size: 9)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
                                 Spacer()
                                 Text(String(format: "LP %.0f°", path.longPathAzimuthDeg))
-                                    .font(.system(size: 9, design: .monospaced))
+                                    .appFont(size: 9, design: .monospaced)
                                     .foregroundStyle(.tertiary)
                             }
                         } else {
                             Text("自局GLを設定すると距離・方位を表示します")
-                                .font(.system(size: 9))
+                                .appFont(size: 9)
                                 .foregroundStyle(.secondary)
                         }
                     }
                 } else {
                     Text("相手GLを入力または選択すると、ミニマップと距離・方位を表示します。")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, 2)

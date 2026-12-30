@@ -106,8 +106,13 @@ public struct LogbookView: View {
                 if store.selectedQSOIDs.count == 1,
                    let selectedID = store.selectedQSOIDs.first,
                    let qso = store.qsos.first(where: { $0.id == selectedID }) {
+                    let scale = store.uiTextSize.scaleFactor
                     QSOInspectorView(store: store, qso: qso)
-                        .frame(minWidth: 250, idealWidth: 280, maxWidth: 330)
+                        .frame(
+                            minWidth: (250 * scale).rounded(),
+                            idealWidth: (280 * scale).rounded(),
+                            maxWidth: (380 * scale).rounded()
+                        )
                 }
             }
         }
@@ -240,7 +245,7 @@ public struct LogbookView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("表示項目 (\(visibleColumnCount)/\(LogbookColumn.allCases.count))")
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                 Spacer()
                 Button("デフォルトに戻す") {
                     columnCustomization = TableColumnCustomization<QSORecord>()
@@ -255,7 +260,7 @@ public struct LogbookView: View {
                     ForEach(LogbookColumn.allCases) { col in
                         Toggle(col.title, isOn: bindingForColumn(col))
                             .toggleStyle(.checkbox)
-                            .font(.caption)
+                            .appFont(.caption)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -263,7 +268,7 @@ public struct LogbookView: View {
             .frame(height: 300)
 
             Text("※ 列ヘッダーの右クリックやドラッグでの並び替えにも対応しています。")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
         }
         .padding(12)
@@ -293,10 +298,10 @@ public struct LogbookView: View {
         if store.filteredQSOs.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 40))
+                    .appFont(size: 40)
                     .foregroundStyle(.tertiary)
                 Text(store.qsos.isEmpty ? "まだ交信ログがありません" : "条件に一致するQSOが見つかりません")
-                    .font(.headline)
+                    .appFont(.headline)
                     .foregroundStyle(.secondary)
                 if store.qsos.isEmpty {
                     HStack(spacing: 12) {
@@ -321,7 +326,7 @@ public struct LogbookView: View {
                 Group {
                     TableColumn("日時 (\(store.stationProfile.displayTimezone.shortLabel))") { (qso: QSORecord) in
                         Text(RadioHelpers.formatCompactDateTime(qso.qsoDateTime, timezone: store.stationProfile.displayTimezone))
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .lineLimit(1)
                     }
                     .width(min: 90, ideal: 98)
@@ -330,7 +335,7 @@ public struct LogbookView: View {
 
                     TableColumn("相手コール") { (qso: QSORecord) in
                         Text(qso.callsign)
-                            .font(.system(.caption, design: .monospaced).bold())
+                            .appFont(.caption, weight: .bold, design: .monospaced)
                             .lineLimit(1)
                     }
                     .width(min: 74, ideal: 86)
@@ -341,7 +346,7 @@ public struct LogbookView: View {
                         let hasOwn = !qso.myCallsign.isEmpty
                         let display = hasOwn ? qso.myCallsign : store.stationProfile.myCallsign
                         Text(display.isEmpty ? "—" : display)
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .foregroundStyle(hasOwn ? .primary : .secondary)
                             .lineLimit(1)
                     }
@@ -352,7 +357,7 @@ public struct LogbookView: View {
                     TableColumn("回数") { (qso: QSORecord) in
                         let info = store.historyInfo(for: qso.id)
                         Text("\(info.ordinal)回")
-                            .font(.system(size: 10, weight: info.ordinal > 1 ? .bold : .regular))
+                            .appFont(size: 10, weight: info.ordinal > 1 ? .bold : .regular)
                             .padding(.horizontal, info.ordinal > 1 ? 4 : 0)
                             .padding(.vertical, 1)
                             .background(info.ordinal > 1 ? Color.blue.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 3))
@@ -365,7 +370,7 @@ public struct LogbookView: View {
                     TableColumn("過去バンド") { (qso: QSORecord) in
                         let info = store.historyInfo(for: qso.id)
                         Text(info.pastBands.isEmpty ? "—" : info.pastBands.joined(separator: ","))
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .foregroundStyle(info.pastBands.isEmpty ? .tertiary : .secondary)
                             .lineLimit(1)
                             .help(info.pastBands.isEmpty ? "初回交信" : "過去の交信バンド: \(info.pastBands.joined(separator: ", "))")
@@ -376,7 +381,7 @@ public struct LogbookView: View {
 
                     TableColumn("バンド/周波数") { (qso: QSORecord) in
                         Text(qso.frequencyMHz != nil ? "\(qso.band) \(qso.formattedFrequency)" : qso.band)
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .lineLimit(1)
                     }
                     .width(min: 78, ideal: 90)
@@ -385,7 +390,7 @@ public struct LogbookView: View {
 
                     TableColumn("モード") { (qso: QSORecord) in
                         Text(qso.displayMode)
-                            .font(.caption2.bold())
+                            .appFont(.caption2, weight: .bold)
                             .lineLimit(1)
                     }
                     .width(min: 42, ideal: 50)
@@ -394,7 +399,7 @@ public struct LogbookView: View {
 
                     TableColumn("RST") { (qso: QSORecord) in
                         Text("\(qso.rstSent)/\(qso.rstRcvd)")
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .lineLimit(1)
                     }
                     .width(min: 48, ideal: 54)
@@ -405,7 +410,7 @@ public struct LogbookView: View {
                 Group {
                     TableColumn("名前") { (qso: QSORecord) in
                         Text(qso.operatorName.isEmpty ? "—" : qso.operatorName)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(qso.operatorName.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                     }
@@ -416,7 +421,7 @@ public struct LogbookView: View {
                     TableColumn("QTH / JCC") { (qso: QSORecord) in
                         let text = [qso.qth, qso.jccJcg].filter { !$0.isEmpty }.joined(separator: " ")
                         Text(text.isEmpty ? "—" : text)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(text.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                     }
@@ -465,7 +470,7 @@ public struct LogbookView: View {
 
                     TableColumn("付記 (QSLMSG)") { (qso: QSORecord) in
                         Text(qso.qslMessage.isEmpty ? "—" : qso.qslMessage)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(qso.qslMessage.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                             .help(qso.qslMessage)
@@ -476,7 +481,7 @@ public struct LogbookView: View {
 
                     TableColumn("メモ / 備考") { (qso: QSORecord) in
                         Text(qso.remarks.isEmpty ? "—" : qso.remarks)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(qso.remarks.isEmpty ? .tertiary : .secondary)
                             .lineLimit(1)
                             .help(qso.remarks)
@@ -489,7 +494,7 @@ public struct LogbookView: View {
                 Group {
                     TableColumn("GL") { (qso: QSORecord) in
                         Text(qso.gridSquare.isEmpty ? "—" : qso.gridSquare)
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .foregroundStyle(qso.gridSquare.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                     }
@@ -499,7 +504,7 @@ public struct LogbookView: View {
 
                     TableColumn("出力") { (qso: QSORecord) in
                         Text(qso.formattedPower.isEmpty ? "—" : qso.formattedPower)
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .foregroundStyle(qso.formattedPower.isEmpty ? .tertiary : .secondary)
                             .lineLimit(1)
                     }
@@ -511,7 +516,7 @@ public struct LogbookView: View {
                         let text = [qso.theirPotaRef, qso.sotaRef, qso.myPotaRef.isEmpty ? "" : "自:\(qso.myPotaRef)", qso.mySotaRef.isEmpty ? "" : "自:\(qso.mySotaRef)"]
                             .filter { !$0.isEmpty }.joined(separator: " ")
                         Text(text.isEmpty ? "—" : text)
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .foregroundStyle(text.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                             .help(text)
@@ -523,7 +528,7 @@ public struct LogbookView: View {
                     TableColumn("自局QTH / GL") { (qso: QSORecord) in
                         let text = [qso.myQth, qso.myGridSquare].filter { !$0.isEmpty }.joined(separator: " ")
                         Text(text.isEmpty ? "—" : text)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(text.isEmpty ? .tertiary : .secondary)
                             .lineLimit(1)
                             .help(text)
@@ -535,7 +540,7 @@ public struct LogbookView: View {
                     TableColumn("リグ / アンテナ") { (qso: QSORecord) in
                         let text = [qso.myRig, qso.myAntenna].filter { !$0.isEmpty }.joined(separator: " / ")
                         Text(text.isEmpty ? "—" : text)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(text.isEmpty ? .tertiary : .secondary)
                             .lineLimit(1)
                             .help(text)
@@ -548,7 +553,7 @@ public struct LogbookView: View {
                         let nos = [qso.stxString, qso.srxString].filter { !$0.isEmpty }.joined(separator: "/")
                         let text = [qso.contestId, nos].filter { !$0.isEmpty }.joined(separator: " ")
                         Text(text.isEmpty ? "—" : text)
-                            .font(.system(.caption2, design: .monospaced))
+                            .appFont(.caption2, design: .monospaced)
                             .foregroundStyle(text.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                             .help(text)
@@ -559,7 +564,7 @@ public struct LogbookView: View {
 
                     TableColumn("その他アワード") { (qso: QSORecord) in
                         Text(qso.otherAward.isEmpty ? "—" : qso.otherAward)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(qso.otherAward.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                             .help(qso.otherAward)
@@ -622,10 +627,10 @@ private struct SummaryPill: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(.callout, design: .monospaced).bold())
+                .appFont(.callout, weight: .bold, design: .monospaced)
                 .foregroundStyle(color)
         }
         .padding(.horizontal, 10)
@@ -644,9 +649,9 @@ private struct QSOInspectorView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(qso.callsign)
-                            .font(.system(.title2, design: .monospaced).bold())
+                            .appFont(.title2, weight: .bold, design: .monospaced)
                         Text(RadioHelpers.formatDateTime(qso.qsoDateTime, timezone: store.stationProfile.displayTimezone) + " \(store.stationProfile.displayTimezone.shortLabel)")
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -697,7 +702,7 @@ private struct QSOInspectorView: View {
                         if !qso.remarks.isEmpty {
                             Divider()
                             Text(qso.remarks)
-                                .font(.caption)
+                                .appFont(.caption)
                         }
                     }
                     .padding(4)
@@ -706,7 +711,7 @@ private struct QSOInspectorView: View {
                 GroupBox("QSL 予/送 ・ 未/受管理") {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("紙").font(.caption.bold()).frame(width: 40, alignment: .leading)
+                            Text("紙").appFont(.caption, weight: .bold).frame(width: 40, alignment: .leading)
                             QSLCompactControl(
                                 status: qso.paperQslStatus,
                                 rcvdStatus: qso.paperQslRcvdStatus,
@@ -725,15 +730,15 @@ private struct QSOInspectorView: View {
                         .controlSize(.small)
                         if let sd = qso.paperQslSentDate {
                             Text("送付日: \(RadioHelpers.formatDateOnly(sd, timezone: store.stationProfile.displayTimezone))")
-                                .font(.caption2).foregroundStyle(.secondary)
+                                .appFont(.caption2).foregroundStyle(.secondary)
                         }
                         if let rd = qso.paperQslRcvdDate {
                             Text("受領日: \(RadioHelpers.formatDateOnly(rd, timezone: store.stationProfile.displayTimezone))")
-                                .font(.caption2).foregroundStyle(.secondary)
+                                .appFont(.caption2).foregroundStyle(.secondary)
                         }
                         Divider()
                         HStack {
-                            Text("eQSL").font(.caption.bold()).frame(width: 40, alignment: .leading)
+                            Text("eQSL").appFont(.caption, weight: .bold).frame(width: 40, alignment: .leading)
                             QSLCompactControl(
                                 status: qso.eqslStatus,
                                 rcvdStatus: qso.eqslRcvdStatus,
@@ -742,7 +747,7 @@ private struct QSOInspectorView: View {
                             )
                         }
                         HStack {
-                            Text("LoTW").font(.caption.bold()).frame(width: 40, alignment: .leading)
+                            Text("LoTW").appFont(.caption, weight: .bold).frame(width: 40, alignment: .leading)
                             QSLCompactControl(
                                 status: qso.lotwStatus,
                                 rcvdStatus: qso.lotwRcvdStatus,
@@ -751,7 +756,7 @@ private struct QSOInspectorView: View {
                             )
                         }
                         HStack {
-                            Text("汎用").font(.caption.bold()).frame(width: 40, alignment: .leading)
+                            Text("汎用").appFont(.caption, weight: .bold).frame(width: 40, alignment: .leading)
                             QSLCompactControl(
                                 status: qso.customEqslStatus,
                                 rcvdStatus: qso.customEqslRcvdStatus,
@@ -780,11 +785,11 @@ private struct QSOInspectorView: View {
     private func infoRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top) {
             Text(label)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
                 .frame(width: 82, alignment: .leading)
             Text(value)
-                .font(.caption)
+                .appFont(.caption)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

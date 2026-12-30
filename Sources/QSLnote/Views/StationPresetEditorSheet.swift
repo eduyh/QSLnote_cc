@@ -29,9 +29,9 @@ public struct StationPresetEditorSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("運用プリセット管理（固定局・移動運用）")
-                        .font(.title3.bold())
+                        .appFont(.title3, weight: .bold)
                     Text("自宅・ハンディ移動・POTA運用などの設備一式を保存し、ログ入力画面から1クリックで切り替えられます。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -53,12 +53,12 @@ public struct StationPresetEditorSheet: View {
                     field("自局コール", width: 120) {
                         TextField("JA1*YZ/1", text: uppercasedBinding($myCallsign))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced).bold())
+                            .appFont(.body, weight: .bold, design: .monospaced)
                     }
                     field("自局GL", width: 95) {
                         TextField("PM95tq", text: uppercasedBinding($myGridSquare))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            .appFont(.body, design: .monospaced)
                     }
                     field("運用場所 / QTH") {
                         TextField("東京都渋谷区", text: $myQth)
@@ -82,7 +82,7 @@ public struct StationPresetEditorSheet: View {
                     field("出力(W)", width: 70) {
                         TextField("5", text: $powerText)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            .appFont(.body, design: .monospaced)
                     }
                     field("バンド", width: 112) {
                         Picker("バンド", selection: $defaultBand) {
@@ -106,12 +106,12 @@ public struct StationPresetEditorSheet: View {
                     field("POTA", width: 110) {
                         TextField("JP-0001", text: uppercasedBinding($potaRef))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            .appFont(.body, design: .monospaced)
                     }
                     field("SOTA", width: 110) {
                         TextField("JA/TK-001", text: uppercasedBinding($sotaRef))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                            .appFont(.body, design: .monospaced)
                     }
                     field("QSL付記メッセージ") {
                         TextField("TNX FB QSO! 73", text: $qslMessage)
@@ -137,10 +137,10 @@ public struct StationPresetEditorSheet: View {
             if store.stationPresets.isEmpty {
                 VStack(spacing: 8) {
                     Text("まだ運用プリセットが登録されていません。")
-                        .font(.callout)
+                        .appFont(.callout)
                         .foregroundStyle(.secondary)
                     Text("上のフォームで「自宅固定」「430FM 移動」「POTA移動」などを登録すると、ログ入力画面からワンクリックで切替できます。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.tertiary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -150,21 +150,21 @@ public struct StationPresetEditorSheet: View {
                         let idx = store.stationPresets.firstIndex(where: { $0.id == preset.id }) ?? 0
                         HStack(spacing: 10) {
                             Image(systemName: "line.3.horizontal")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.tertiary)
                                 .help("ドラッグして並び替え")
 
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(preset.name)
-                                        .font(.callout.bold())
+                                        .appFont(.callout, weight: .bold)
                                     if !preset.myCallsign.isEmpty {
                                         Text(preset.myCallsign)
-                                            .font(.system(.caption, design: .monospaced).bold())
+                                            .appFont(.caption, weight: .bold, design: .monospaced)
                                             .foregroundStyle(.blue)
                                     }
                                     Text("\(preset.defaultBand) \(preset.defaultMode)")
-                                        .font(.system(.caption2, design: .monospaced))
+                                        .appFont(.caption2, design: .monospaced)
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 1)
                                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 3))
@@ -177,7 +177,7 @@ public struct StationPresetEditorSheet: View {
                                     preset.powerWatts.map { $0.rounded() == $0 ? "\(Int($0))W" : String(format: "%.1fW", $0) } ?? ""
                                 ].filter { !$0.isEmpty }.joined(separator: " / ")
                                 Text(details.isEmpty ? "（詳細未入力）" : details)
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -224,7 +224,7 @@ public struct StationPresetEditorSheet: View {
 
             HStack {
                 Text("登録数: \(store.stationPresets.count) 件（ドラッグまたは ↑↓ ボタンで並び替え可）")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("閉じる") { dismiss() }
@@ -237,7 +237,7 @@ public struct StationPresetEditorSheet: View {
 
     private func field<Content: View>(_ label: String, width: CGFloat? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(label).appFont(.caption2).foregroundStyle(.secondary).lineLimit(1)
             content()
         }
         .frame(width: width)

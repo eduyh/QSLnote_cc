@@ -63,7 +63,7 @@ public struct PhoneticCheatSheetPanel: View {
     private var headerBar: some View {
         HStack(spacing: 6) {
             Text(headerTitle)
-                .font(.caption.bold())
+                .appFont(.caption, weight: .bold)
                 .lineLimit(1)
 
             Spacer(minLength: 4)
@@ -81,7 +81,7 @@ public struct PhoneticCheatSheetPanel: View {
                                     .frame(width: 5, height: 5)
                             }
                             Text(target.rawValue)
-                                .font(.caption2.bold())
+                                .appFont(.caption2, weight: .bold)
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
@@ -107,7 +107,7 @@ public struct PhoneticCheatSheetPanel: View {
                 onClose()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2.bold())
+                    .appFont(.caption2, weight: .bold)
                     .foregroundStyle(.secondary)
                     .padding(4)
                     .contentShape(Rectangle())
@@ -144,10 +144,10 @@ public struct PhoneticCheatSheetPanel: View {
             if !spelled.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(target.label): \(target.call)")
-                        .font(.system(.caption, design: .monospaced).bold())
+                        .appFont(.caption, weight: .bold, design: .monospaced)
                         .foregroundStyle(Color.black)
                     Text(spelled.map(\.word).joined(separator: " · "))
-                        .font(.caption2.weight(.medium))
+                        .appFont(.caption2, weight: .medium)
                         .foregroundStyle(Color.black)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -185,11 +185,11 @@ public struct PhoneticCheatSheetPanel: View {
     private func englishCard(char: String, word: String) -> some View {
         HStack(spacing: 6) {
             Text(char)
-                .font(.system(.callout, design: .monospaced).bold())
+                .appFont(.callout, weight: .bold, design: .monospaced)
                 .foregroundStyle(Color.black)
                 .frame(width: 16, alignment: .leading)
             Text(word)
-                .font(.caption.weight(.medium))
+                .appFont(.caption, weight: .medium)
                 .foregroundStyle(Color.black)
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -215,10 +215,10 @@ public struct PhoneticCheatSheetPanel: View {
                         if let item = row.items[colIdx] {
                             VStack(spacing: 1) {
                                 Text(item.char)
-                                    .font(.callout.bold())
+                                    .appFont(.callout, weight: .bold)
                                     .foregroundStyle(Color.black)
                                 Text(item.phrase)
-                                    .font(.system(size: 10, weight: .medium))
+                                    .appFont(size: 10, weight: .medium)
                                     .foregroundStyle(Color.black)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.65)
@@ -258,7 +258,7 @@ private struct CompactCWDecoderPanelContent: View {
                         cwService.isRunning ? "停止" : "デコード開始",
                         systemImage: cwService.isRunning ? "stop.circle.fill" : "mic.fill"
                     )
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(cwService.isRunning ? .red : .accentColor)
@@ -276,7 +276,7 @@ private struct CompactCWDecoderPanelContent: View {
                         .fill(cwService.isToneActive ? Color.green : Color.secondary.opacity(0.25))
                         .frame(width: 8, height: 8)
                     Text("TONE")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .appFont(size: 9, weight: .bold, design: .monospaced)
                         .foregroundStyle(cwService.isToneActive ? .green : .secondary)
                 }
             }
@@ -294,10 +294,10 @@ private struct CompactCWDecoderPanelContent: View {
             if let err = cwService.errorMessage {
                 HStack(alignment: .top, spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.orange)
                     Text(err)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.orange)
                 }
             }
@@ -306,17 +306,17 @@ private struct CompactCWDecoderPanelContent: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text("レベル")
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                     ProgressView(value: cwService.signalLevel, total: 1.0)
                 }
 
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("ピーク").font(.caption2).foregroundStyle(.secondary)
+                        Text("ピーク").appFont(.caption2).foregroundStyle(.secondary)
                         HStack(spacing: 3) {
                             Text("\(Int(cwService.detectedPeakHz))Hz")
-                                .font(.system(.caption, design: .monospaced).bold())
+                                .appFont(.caption, weight: .bold, design: .monospaced)
                             Button("合") {
                                 cwService.alignToPeakFrequency()
                             }
@@ -326,15 +326,15 @@ private struct CompactCWDecoderPanelContent: View {
                     }
                     Divider().frame(height: 24)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("推定速度").font(.caption2).foregroundStyle(.secondary)
+                        Text("推定速度").appFont(.caption2).foregroundStyle(.secondary)
                         Text(String(format: "%.0f WPM", cwService.estimatedWPM))
-                            .font(.system(.caption, design: .monospaced).bold())
+                            .appFont(.caption, weight: .bold, design: .monospaced)
                     }
                     Divider().frame(height: 24)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("入力符号").font(.caption2).foregroundStyle(.secondary)
+                        Text("入力符号").appFont(.caption2).foregroundStyle(.secondary)
                         Text(cwService.currentSymbols.isEmpty ? "—" : cwService.currentSymbols)
-                            .font(.system(.caption, design: .monospaced).bold())
+                            .appFont(.caption, weight: .bold, design: .monospaced)
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(1)
                     }
@@ -348,7 +348,7 @@ private struct CompactCWDecoderPanelContent: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text("デコード結果")
-                        .font(.caption2.bold())
+                        .appFont(.caption2, weight: .bold)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("コピー") {
@@ -364,7 +364,7 @@ private struct CompactCWDecoderPanelContent: View {
 
                 ScrollView {
                     Text(cwService.decodedText.isEmpty ? "（ここにデコード結果が表示されます。「テスト」でも確認できます）" : cwService.decodedText)
-                        .font(.system(.callout, design: .monospaced))
+                        .appFont(.callout, design: .monospaced)
                         .foregroundStyle(cwService.decodedText.isEmpty ? .tertiary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
@@ -401,19 +401,19 @@ private struct CompactCWDecoderPanelContent: View {
                 morseReferenceGrid
                     .padding(.top, 4)
             }
-            .font(.caption2.bold())
+            .appFont(.caption2, weight: .bold)
         }
     }
 
     private func sliderRow<C: View>(title: String, valueText: String, @ViewBuilder control: () -> C) -> some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .frame(width: 48, alignment: .leading)
             control()
             Text(valueText)
-                .font(.system(size: 10, design: .monospaced))
+                .appFont(size: 10, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .trailing)
         }
@@ -426,11 +426,11 @@ private struct CompactCWDecoderPanelContent: View {
                 ForEach(CWDecoderEngine.internationalReferenceList, id: \.symbol) { item in
                     HStack(spacing: 4) {
                         Text(item.symbol)
-                            .font(.system(.caption2, design: .monospaced).bold())
+                            .appFont(.caption2, weight: .bold, design: .monospaced)
                             .foregroundStyle(Color.black)
                             .frame(width: item.symbol.count > 1 ? 30 : 14, alignment: .leading)
                         Text(CWDecoderEngine.formatMorseDisplay(item.code))
-                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .appFont(size: 9, weight: .semibold, design: .monospaced)
                             .foregroundStyle(Color.black)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -452,10 +452,10 @@ private struct CompactCWDecoderPanelContent: View {
                             if let item = row.items[colIdx] {
                                 VStack(spacing: 1) {
                                     Text(item.char)
-                                        .font(.system(size: 10, weight: .bold))
+                                        .appFont(size: 10, weight: .bold)
                                         .foregroundStyle(Color.black)
                                     Text(CWDecoderEngine.formatMorseDisplay(item.code))
-                                        .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
+                                        .appFont(size: 7.5, weight: .semibold, design: .monospaced)
                                         .foregroundStyle(Color.black)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.6)

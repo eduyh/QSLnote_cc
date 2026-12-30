@@ -96,6 +96,7 @@ public struct UtilityToolsView: View {
         .navigationTitle("便利ツール")
         .sheet(isPresented: $isPresentingBandPlanEditor) {
             BandPlanEditorSheet(store: store)
+                .appTextScaling(store.uiTextSize)
         }
         .onDisappear {
             cwService.stop()
@@ -142,7 +143,7 @@ public struct UtilityToolsView: View {
 
                 TextField("GL移動 (例: PM95tq)", text: $mapGLJumpText)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(.callout, design: .monospaced))
+                    .appFont(.callout, design: .monospaced)
                     .frame(width: 145)
                     .onSubmit { jumpToGL() }
 
@@ -183,10 +184,10 @@ public struct UtilityToolsView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("グリッドロケーター (6桁)")
-                                            .font(.caption2)
+                                            .appFont(.caption2)
                                             .foregroundStyle(.secondary)
                                         Text(currentGL)
-                                            .font(.system(.title, design: .monospaced).bold())
+                                            .appFont(.title, weight: .bold, design: .monospaced)
                                     }
                                     Spacer()
                                     Button {
@@ -201,7 +202,7 @@ public struct UtilityToolsView: View {
 
                                 LabeledContent("緯度 / 経度") {
                                     Text(String(format: "%.5f, %.5f", mapLatitude, mapLongitude))
-                                        .font(.system(.caption, design: .monospaced))
+                                        .appFont(.caption, design: .monospaced)
                                         .textSelection(.enabled)
                                 }
 
@@ -210,7 +211,7 @@ public struct UtilityToolsView: View {
                                         ProgressView().controlSize(.small)
                                     } else {
                                         Text(mapQTH.isEmpty ? "—" : mapQTH)
-                                            .font(.callout)
+                                            .appFont(.callout)
                                             .multilineTextAlignment(.trailing)
                                             .textSelection(.enabled)
                                     }
@@ -218,14 +219,14 @@ public struct UtilityToolsView: View {
 
                                 LabeledContent("JCC / JCG") {
                                     Text(mapJCCJCG.isEmpty ? "—" : mapJCCJCG)
-                                        .font(.system(.callout, design: .monospaced).bold())
+                                        .appFont(.callout, weight: .bold, design: .monospaced)
                                         .foregroundStyle(mapJCCJCG.isEmpty ? Color.secondary : Color.blue)
                                         .textSelection(.enabled)
                                 }
 
                                 if let note = mapGeocodingNote {
                                     Text(note)
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -243,15 +244,15 @@ public struct UtilityToolsView: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     LabeledContent("距離") {
                                         Text(String(format: "%.1f km", path.distanceKm))
-                                            .font(.system(.callout, design: .monospaced).bold())
+                                            .appFont(.callout, weight: .bold, design: .monospaced)
                                     }
                                     LabeledContent("ショートパス") {
                                         Text(String(format: "%.0f°  %@", path.shortPathAzimuthDeg, path.compassLabel))
-                                            .font(.system(.caption, design: .monospaced))
+                                            .appFont(.caption, design: .monospaced)
                                     }
                                     LabeledContent("ロングパス") {
                                         Text(String(format: "%.0f°", path.longPathAzimuthDeg))
-                                            .font(.system(.caption, design: .monospaced))
+                                            .appFont(.caption, design: .monospaced)
                                     }
                                 }
                                 .padding(6)
@@ -295,7 +296,7 @@ public struct UtilityToolsView: View {
                         }
 
                         Text("※ 地図上の任意の場所をクリックするとピンが移動し、その地点の6桁GL・網掛け枠・住所・JCC/JCGを自動算出します。")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     .padding(14)
@@ -466,7 +467,7 @@ public struct UtilityToolsView: View {
             // Quick-links bar to external POTA / SOTA websites
             HStack(spacing: 8) {
                 Label("公式・マップサイト", systemImage: "safari")
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                     .foregroundStyle(.secondary)
 
                 awardWebLinkButton("POTA 公式", url: AwardExternalLinks.potaHomeURL, icon: "leaf")
@@ -488,7 +489,7 @@ public struct UtilityToolsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text("基準点:")
-                        .font(.caption.bold())
+                        .appFont(.caption, weight: .bold)
                         .foregroundStyle(.secondary)
 
                     Button {
@@ -523,7 +524,7 @@ public struct UtilityToolsView: View {
 
                     TextField("GL移動 (例: PM95tq)", text: $awardGLJumpText)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(.caption, design: .monospaced))
+                        .appFont(.caption, design: .monospaced)
                         .frame(width: 130)
                         .onSubmit { jumpAwardCenterToGL() }
 
@@ -534,7 +535,7 @@ public struct UtilityToolsView: View {
                     Spacer()
 
                     Text("\(awardOriginLabel) ・ \(centerGL) (\(String(format: "%.4f, %.4f", awardLatitude, awardLongitude)))")
-                        .font(.system(.caption2, design: .monospaced))
+                        .appFont(.caption2, design: .monospaced)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -577,18 +578,18 @@ public struct UtilityToolsView: View {
                     .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
 
                     Text("\(results.count) 件表示")
-                        .font(.caption.monospacedDigit())
+                        .appFont(.caption, monospacedDigit: true)
                         .foregroundStyle(.secondary)
                 }
 
                 // Data cache / sync status bar
                 HStack(spacing: 10) {
                     Text("POTA: \(awardService.potaItems.count)件 (\(formatOptionalDate(awardService.potaUpdatedAt)))")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2, monospacedDigit: true)
                         .foregroundStyle(.secondary)
-                    Text("・").font(.caption2).foregroundStyle(.tertiary)
+                    Text("・").appFont(.caption2).foregroundStyle(.tertiary)
                     Text("SOTA: \(awardService.sotaItems.count)件 (\(formatOptionalDate(awardService.sotaUpdatedAt)))")
-                        .font(.caption2.monospacedDigit())
+                        .appFont(.caption2, monospacedDigit: true)
                         .foregroundStyle(.secondary)
 
                     if awardService.isBusy {
@@ -597,13 +598,13 @@ public struct UtilityToolsView: View {
 
                     if let msg = awardService.errorMessage {
                         Text(msg)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.red)
                             .lineLimit(1)
                             .help(msg)
                     } else if let msg = awardService.statusMessage {
                         Text(msg)
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.green)
                             .lineLimit(1)
                     }
@@ -640,12 +641,12 @@ public struct UtilityToolsView: View {
                 VStack(spacing: 14) {
                     Spacer()
                     Image(systemName: "mountain.2.circle")
-                        .font(.system(size: 44))
+                        .appFont(size: 44)
                         .foregroundStyle(.secondary)
                     Text("POTA / SOTA の公式リストがまだローカルに保存されていません")
-                        .font(.headline)
+                        .appFont(.headline)
                     Text("下のボタンから公式CSVをダウンロードして ~/Library/Application Support/QSLnote/AwardCache/ にキャッシュすると、\nオフラインで近傍の公園・山頂を距離順に検索できます。上部のサイトリンクは取得前でも利用できます。")
-                        .font(.callout)
+                        .appFont(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Button {
@@ -663,7 +664,7 @@ public struct UtilityToolsView: View {
                 Table(results) {
                     TableColumn("種別") { (row: NearbyAwardResult) in
                         Text(row.item.program.displayName)
-                            .font(.caption2.bold())
+                            .appFont(.caption2, weight: .bold)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(
@@ -676,7 +677,7 @@ public struct UtilityToolsView: View {
 
                     TableColumn("番号") { (row: NearbyAwardResult) in
                         Text(row.item.reference)
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                             .textSelection(.enabled)
                     }
                     .width(min: 92, ideal: 112)
@@ -684,12 +685,12 @@ public struct UtilityToolsView: View {
                     TableColumn("名称 / 地域") { (row: NearbyAwardResult) in
                         VStack(alignment: .leading, spacing: 1) {
                             Text(row.item.name)
-                                .font(.callout)
+                                .appFont(.callout)
                                 .lineLimit(1)
                                 .help(row.item.name)
                             if !row.item.region.isEmpty {
                                 Text(row.item.region)
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -701,22 +702,22 @@ public struct UtilityToolsView: View {
                         if row.item.program == .sota {
                             HStack(spacing: 4) {
                                 Text(row.item.altitudeMeters.map { "\($0)m" } ?? "—")
-                                    .font(.caption.monospacedDigit())
+                                    .appFont(.caption, monospacedDigit: true)
                                 if let pt = row.item.points {
                                     Text("\(pt)pt")
-                                        .font(.caption2.bold())
+                                        .appFont(.caption2, weight: .bold)
                                         .foregroundStyle(.orange)
                                 }
                                 if let bonus = row.item.bonusPoints, bonus > 0 {
                                     Text("+\(bonus)")
-                                        .font(.caption2.bold())
+                                        .appFont(.caption2, weight: .bold)
                                         .foregroundStyle(.blue)
                                         .help("冬季ボーナス +\(bonus)pt")
                                 }
                             }
                         } else {
                             Text("—")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.tertiary)
                         }
                     }
@@ -724,7 +725,7 @@ public struct UtilityToolsView: View {
 
                     TableColumn("GL") { (row: NearbyAwardResult) in
                         Text(row.item.gridSquare)
-                            .font(.system(.caption, design: .monospaced))
+                            .appFont(.caption, design: .monospaced)
                             .textSelection(.enabled)
                     }
                     .width(64)
@@ -732,9 +733,9 @@ public struct UtilityToolsView: View {
                     TableColumn("距離 / 方位") { (row: NearbyAwardResult) in
                         VStack(alignment: .trailing, spacing: 1) {
                             Text(String(format: "%.1f km", row.distanceKm))
-                                .font(.system(.callout, design: .monospaced).bold())
+                                .appFont(.callout, weight: .bold, design: .monospaced)
                             Text(String(format: "%.0f° %@", row.azimuthDeg, row.compassLabel))
-                                .font(.system(.caption2, design: .monospaced))
+                                .appFont(.caption2, design: .monospaced)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -889,7 +890,7 @@ public struct UtilityToolsView: View {
                 .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
 
                 Text("\(results.count) 件表示")
-                    .font(.caption.monospacedDigit())
+                    .appFont(.caption, monospacedDigit: true)
                     .foregroundStyle(.secondary)
             }
             .padding(14)
@@ -899,14 +900,14 @@ public struct UtilityToolsView: View {
             Table(results) {
                 TableColumn("コード") { (item: JCCJCGLookupResult) in
                     Text(item.isDisabled ? "(無効)" : item.formattedCode)
-                        .font(.system(.callout, design: .monospaced).bold())
+                        .appFont(.callout, weight: .bold, design: .monospaced)
                         .foregroundStyle(item.isDisabled ? .orange : (item.kind == .jcc ? .blue : .green))
                 }
                 .width(min: 104, ideal: 118)
 
                 TableColumn("区分") { (item: JCCJCGLookupResult) in
                     Text(item.category)
-                        .font(.system(size: 10, weight: .bold))
+                        .appFont(size: 10, weight: .bold)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(
@@ -919,19 +920,19 @@ public struct UtilityToolsView: View {
 
                 TableColumn("都道府県") { (item: JCCJCGLookupResult) in
                     Text(item.prefecture.isEmpty ? "—" : item.prefecture)
-                        .font(.callout)
+                        .appFont(.callout)
                 }
                 .width(min: 72, ideal: 88)
 
                 TableColumn("地域名") { (item: JCCJCGLookupResult) in
                     Text(item.areaName)
-                        .font(.callout)
+                        .appFont(.callout)
                 }
                 .width(min: 130, ideal: 180)
 
                 TableColumn("所属区・町村") { (item: JCCJCGLookupResult) in
                     Text(item.subAreas.isEmpty ? "—" : item.subAreas.joined(separator: "、"))
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(item.subAreas.isEmpty ? .tertiary : .secondary)
                         .lineLimit(1)
                         .help(item.subAreas.joined(separator: "、"))
@@ -967,18 +968,18 @@ public struct UtilityToolsView: View {
                         HStack(spacing: 28) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("JST（日本標準時 +09:00）")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                                 Text(formatClock(now, timezone: .jst))
-                                    .font(.system(size: 26, weight: .bold, design: .monospaced))
+                                    .appFont(size: 26, weight: .bold, design: .monospaced)
                             }
                             Divider().frame(height: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("UTC（協定世界時）")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                                 Text(formatClock(now, timezone: .utc))
-                                    .font(.system(size: 26, weight: .bold, design: .monospaced))
+                                    .appFont(size: 26, weight: .bold, design: .monospaced)
                             }
                             Spacer()
                         }
@@ -991,20 +992,20 @@ public struct UtilityToolsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("自局 GL").font(.caption2).foregroundStyle(.secondary)
+                                Text("自局 GL").appFont(.caption2).foregroundStyle(.secondary)
                                 TextField("PM95vq", text: $fromGL)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(.system(.callout, design: .monospaced).bold())
+                                    .appFont(.callout, weight: .bold, design: .monospaced)
                                     .frame(width: 120)
                             }
                             Image(systemName: "arrow.right")
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 14)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("相手 GL").font(.caption2).foregroundStyle(.secondary)
+                                Text("相手 GL").appFont(.caption2).foregroundStyle(.secondary)
                                 TextField("PM74rq", text: $toGL)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(.system(.callout, design: .monospaced).bold())
+                                    .appFont(.callout, weight: .bold, design: .monospaced)
                                     .frame(width: 120)
                             }
                             Spacer()
@@ -1025,7 +1026,7 @@ public struct UtilityToolsView: View {
                             }
                         } else {
                             Text("4桁または6桁の有効なGLを入力してください（例: PM95, PM95vq）。")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.orange)
                         }
                     }
@@ -1037,10 +1038,10 @@ public struct UtilityToolsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("周波数 (MHz)").font(.caption2).foregroundStyle(.secondary)
+                                Text("周波数 (MHz)").appFont(.caption2).foregroundStyle(.secondary)
                                 TextField("433.000", text: $calcFreqText)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(.system(.callout, design: .monospaced).bold())
+                                    .appFont(.callout, weight: .bold, design: .monospaced)
                                     .frame(width: 130)
                             }
                             ForEach([("7.100", "40m"), ("50.313", "6m"), ("145.000", "2m"), ("433.000", "70cm"), ("1294.000", "23cm")], id: \.0) { preset in
@@ -1066,7 +1067,7 @@ public struct UtilityToolsView: View {
                             }
                         } else {
                             Text("正の数値を入力してください。")
-                                .font(.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(.orange)
                         }
                     }
@@ -1079,18 +1080,18 @@ public struct UtilityToolsView: View {
                         ForEach(store.effectiveBands, id: \.name) { def in
                             HStack {
                                 Text(def.menuLabel)
-                                    .font(.system(.caption, design: .monospaced).bold())
+                                    .appFont(.caption, weight: .bold, design: .monospaced)
                                     .frame(width: 120, alignment: .leading)
                                 Text(def.japanEdgeLabel)
-                                    .font(.system(.caption, design: .monospaced))
+                                    .appFont(.caption, design: .monospaced)
                                     .frame(width: 240, alignment: .leading)
                                 if let note = def.japanLicenseNote, !note.isEmpty {
                                     Text("[\(note)]")
-                                        .font(.caption2.bold())
+                                        .appFont(.caption2, weight: .bold)
                                         .foregroundStyle(note.contains("1アマ") || note.contains("3・4") ? .red : .orange)
                                 } else {
                                     Text("全資格可")
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                         .foregroundStyle(.green)
                                 }
                                 Spacer()
@@ -1099,14 +1100,14 @@ public struct UtilityToolsView: View {
                         }
                         Divider()
                         Text("※ 内蔵バンドプランは参考値です。最新の総務省告示・JARL公開情報に合わせて「バンドプランを編集...」からいつでも更新できます。")
-                            .font(.caption2)
+                            .appFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     .padding(6)
                 } label: {
                     HStack {
                         Text(store.customBands.isEmpty ? "日本のバンドプラン一覧（内蔵参考値）" : "日本のバンドプラン一覧（カスタム適用中）")
-                            .font(.caption.bold())
+                            .appFont(.caption, weight: .bold)
                         Spacer()
                         Button("バンドプランを編集...") {
                             isPresentingBandPlanEditor = true
@@ -1139,7 +1140,7 @@ public struct UtilityToolsView: View {
                                 text: $callsignQuery
                             )
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.title3, design: .monospaced).bold())
+                            .appFont(.title3, weight: .bold, design: .monospaced)
                             .frame(maxWidth: 360)
 
                             Picker("方式", selection: $phoneticInputMode) {
@@ -1169,17 +1170,17 @@ public struct UtilityToolsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 LabeledContent("国内エリア判定") {
                                     Text(areaInfo ?? "海外局（DX）または特殊プリフィックス")
-                                        .font(.callout.bold())
+                                        .appFont(.callout, weight: .bold)
                                 }
                                 if let key = bureauKey {
                                     LabeledContent("ビューロー分類") {
                                         Text(key.isOverseas ? "海外局（DX — 国内末尾）" : "国内 \(key.areaRank == 10 ? 0 : key.areaRank) エリア / プレフィックス \(key.prefix)")
-                                            .font(.system(.callout, design: .monospaced))
+                                            .appFont(.callout, design: .monospaced)
                                     }
                                 }
                                 LabeledContent("ベースコールサイン") {
                                     Text(RadioHelpers.baseCallsign(upper))
-                                        .font(.system(.callout, design: .monospaced).bold())
+                                        .appFont(.callout, weight: .bold, design: .monospaced)
                                 }
                             }
                             .padding(6)
@@ -1191,10 +1192,10 @@ public struct UtilityToolsView: View {
                                     ForEach(Array(phonetics.enumerated()), id: \.offset) { _, pair in
                                         VStack(spacing: 2) {
                                             Text(pair.char)
-                                                .font(.system(.title2, design: .monospaced).bold())
+                                                .appFont(.title2, weight: .bold, design: .monospaced)
                                                 .foregroundStyle(Color.black)
                                             Text(pair.word)
-                                                .font(.caption.bold())
+                                                .appFont(.caption, weight: .bold)
                                                 .foregroundStyle(Color.black)
                                         }
                                         .frame(maxWidth: .infinity)
@@ -1215,10 +1216,10 @@ public struct UtilityToolsView: View {
                                 ForEach(Array(wabun.enumerated()), id: \.offset) { _, pair in
                                     VStack(spacing: 2) {
                                         Text(pair.char)
-                                            .font(.title2.bold())
+                                            .appFont(.title2, weight: .bold)
                                             .foregroundStyle(Color.black)
                                         Text(pair.phrase)
-                                            .font(.caption.bold())
+                                            .appFont(.caption, weight: .bold)
                                             .foregroundStyle(Color.black)
                                     }
                                     .frame(maxWidth: .infinity)
@@ -1241,11 +1242,11 @@ public struct UtilityToolsView: View {
                         ForEach(RadioHelpers.ituPhoneticTable, id: \.char) { item in
                             HStack(spacing: 6) {
                                 Text(item.char)
-                                    .font(.system(.callout, design: .monospaced).bold())
+                                    .appFont(.callout, weight: .bold, design: .monospaced)
                                     .foregroundStyle(Color.black)
                                     .frame(width: 18, alignment: .leading)
                                 Text(item.word)
-                                    .font(.caption.weight(.medium))
+                                    .appFont(.caption, weight: .medium)
                                     .foregroundStyle(Color.black)
                                 Spacer(minLength: 0)
                             }
@@ -1270,11 +1271,11 @@ public struct UtilityToolsView: View {
                                     if let item = row.items[colIdx] {
                                         HStack(spacing: 5) {
                                             Text(item.char)
-                                                .font(.callout.bold())
+                                                .appFont(.callout, weight: .bold)
                                                 .foregroundStyle(Color.black)
                                                 .frame(width: 20, alignment: .leading)
                                             Text(item.phrase)
-                                                .font(.caption.weight(.medium))
+                                                .appFont(.caption, weight: .medium)
                                                 .foregroundStyle(Color.black)
                                                 .lineLimit(1)
                                             Spacer(minLength: 0)
@@ -1305,7 +1306,7 @@ public struct UtilityToolsView: View {
                             ForEach(RadioHelpers.japanCallAreas) { area in
                                 HStack(alignment: .top, spacing: 8) {
                                     Text(area.portableSuffix)
-                                        .font(.system(.callout, design: .monospaced).bold())
+                                        .appFont(.callout, weight: .bold, design: .monospaced)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(Color.black, in: RoundedRectangle(cornerRadius: 4))
@@ -1313,10 +1314,10 @@ public struct UtilityToolsView: View {
                                         .frame(width: 38)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text("\(area.areaDigit)エリア：\(area.regionName)")
-                                            .font(.caption.bold())
+                                            .appFont(.caption, weight: .bold)
                                             .foregroundStyle(Color.black)
                                         Text(area.prefectures)
-                                            .font(.caption2)
+                                            .appFont(.caption2)
                                             .foregroundStyle(Color.black.opacity(0.80))
                                     }
                                     Spacer(minLength: 0)
@@ -1336,11 +1337,11 @@ public struct UtilityToolsView: View {
                             ForEach(RadioHelpers.portableSuffixNotes, id: \.suffix) { item in
                                 HStack(spacing: 6) {
                                     Text(item.suffix)
-                                        .font(.system(.caption, design: .monospaced).bold())
+                                        .appFont(.caption, weight: .bold, design: .monospaced)
                                         .foregroundStyle(Color.black)
                                         .frame(width: 48, alignment: .leading)
                                     Text(item.meaning)
-                                        .font(.caption2)
+                                        .appFont(.caption2)
                                         .foregroundStyle(Color.black.opacity(0.82))
                                     Spacer(minLength: 0)
                                 }
@@ -1403,7 +1404,7 @@ public struct UtilityToolsView: View {
                                     .fill(cwService.isToneActive ? Color.green : Color.secondary.opacity(0.25))
                                     .frame(width: 10, height: 10)
                                 Text("TONE")
-                                    .font(.system(.caption2, design: .monospaced).bold())
+                                    .appFont(.caption2, weight: .bold, design: .monospaced)
                                     .foregroundStyle(cwService.isToneActive ? .green : .secondary)
                             }
                         }
@@ -1413,7 +1414,7 @@ public struct UtilityToolsView: View {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .foregroundStyle(.orange)
                                 Text(err)
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.orange)
                             }
                         }
@@ -1421,15 +1422,15 @@ public struct UtilityToolsView: View {
                         // Signal meter & stats
                         HStack(spacing: 14) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("信号レベル").font(.caption2).foregroundStyle(.secondary)
+                                Text("信号レベル").appFont(.caption2).foregroundStyle(.secondary)
                                 ProgressView(value: cwService.signalLevel, total: 1.0)
                                     .frame(width: 160)
                             }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("検出ピーク").font(.caption2).foregroundStyle(.secondary)
+                                Text("検出ピーク").appFont(.caption2).foregroundStyle(.secondary)
                                 HStack(spacing: 4) {
                                     Text("\(Int(cwService.detectedPeakHz)) Hz")
-                                        .font(.system(.callout, design: .monospaced).bold())
+                                        .appFont(.callout, weight: .bold, design: .monospaced)
                                     Button("合わせる") {
                                         cwService.alignToPeakFrequency()
                                     }
@@ -1437,14 +1438,14 @@ public struct UtilityToolsView: View {
                                 }
                             }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("推定速度").font(.caption2).foregroundStyle(.secondary)
+                                Text("推定速度").appFont(.caption2).foregroundStyle(.secondary)
                                 Text(String(format: "%.0f WPM", cwService.estimatedWPM))
-                                    .font(.system(.callout, design: .monospaced).bold())
+                                    .appFont(.callout, weight: .bold, design: .monospaced)
                             }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("入力符号").font(.caption2).foregroundStyle(.secondary)
+                                Text("入力符号").appFont(.caption2).foregroundStyle(.secondary)
                                 Text(cwService.currentSymbols.isEmpty ? "—" : cwService.currentSymbols)
-                                    .font(.system(.callout, design: .monospaced).bold())
+                                    .appFont(.callout, weight: .bold, design: .monospaced)
                                     .foregroundStyle(Color.accentColor)
                             }
                             Spacer()
@@ -1458,27 +1459,27 @@ public struct UtilityToolsView: View {
                                 HStack {
                                     Text("トーン周波数")
                                     Spacer()
-                                    Text("\(Int(cwService.targetFrequencyHz)) Hz").font(.caption.monospacedDigit())
+                                    Text("\(Int(cwService.targetFrequencyHz)) Hz").appFont(.caption, monospacedDigit: true)
                                 }
-                                .font(.caption)
+                                .appFont(.caption)
                                 Slider(value: $cwService.targetFrequencyHz, in: 400...1100, step: 10)
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack {
                                     Text("検出感度")
                                     Spacer()
-                                    Text("\(Int(cwService.sensitivity * 100))%").font(.caption.monospacedDigit())
+                                    Text("\(Int(cwService.sensitivity * 100))%").appFont(.caption, monospacedDigit: true)
                                 }
-                                .font(.caption)
+                                .appFont(.caption)
                                 Slider(value: $cwService.sensitivity, in: 0.1...1.0)
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack {
                                     Text("初期WPM")
                                     Spacer()
-                                    Text("\(Int(cwService.initialWPM))").font(.caption.monospacedDigit())
+                                    Text("\(Int(cwService.initialWPM))").appFont(.caption, monospacedDigit: true)
                                 }
-                                .font(.caption)
+                                .appFont(.caption)
                                 Slider(value: $cwService.initialWPM, in: 8...35, step: 1)
                             }
                         }
@@ -1490,7 +1491,7 @@ public struct UtilityToolsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ScrollView {
                             Text(cwService.decodedText.isEmpty ? "（ここにデコードされた文字が表示されます。「テスト信号で試す」でも動作確認できます）" : cwService.decodedText)
-                                .font(.system(.title3, design: .monospaced))
+                                .appFont(.title3, design: .monospaced)
                                 .foregroundStyle(cwService.decodedText.isEmpty ? .tertiary : .primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
@@ -1507,7 +1508,7 @@ public struct UtilityToolsView: View {
                 } label: {
                     HStack {
                         Text("デコード結果")
-                            .font(.caption.bold())
+                            .appFont(.caption, weight: .bold)
                         Spacer()
                         Button("コピー") {
                             copyToPasteboard(cwService.decodedText, label: "CWデコード結果")
@@ -1522,14 +1523,14 @@ public struct UtilityToolsView: View {
                 }
 
                 Text("※ 無線機のスピーカー出力をマイクに近づけるか、オーディオインターフェース経由で入力してください。雑音の多い環境では検出ピーク周波数に合わせて感度を調整すると安定します。")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
 
                 DisclosureGroup("モールス符号カンペを表示", isExpanded: $showMorseCheatSheetInDecoder) {
                     morseCheatSheetContent
                         .padding(.top, 6)
                 }
-                .font(.caption.bold())
+                .appFont(.caption, weight: .bold)
             }
             .padding(16)
         }
@@ -1542,7 +1543,7 @@ public struct UtilityToolsView: View {
         } label: {
             HStack {
                 Text("モールス符号（CW）カンペ")
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                 Spacer()
                 Picker("モールス方式", selection: $morseCheatSheetMode) {
                     Text("欧文 (ITU)").tag(0)
@@ -1562,11 +1563,11 @@ public struct UtilityToolsView: View {
                 ForEach(CWDecoderEngine.internationalReferenceList, id: \.symbol) { item in
                     HStack(spacing: 6) {
                         Text(item.symbol)
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                             .foregroundStyle(Color.black)
                             .frame(width: item.symbol.count > 1 ? 34 : 18, alignment: .leading)
                         Text(CWDecoderEngine.formatMorseDisplay(item.code))
-                            .font(.system(.caption, design: .monospaced).weight(.semibold))
+                            .appFont(.caption, weight: .semibold, design: .monospaced)
                             .foregroundStyle(Color.black)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -1588,11 +1589,11 @@ public struct UtilityToolsView: View {
                             if let item = row.items[colIdx] {
                                 HStack(spacing: 4) {
                                     Text(item.char)
-                                        .font(.callout.bold())
+                                        .appFont(.callout, weight: .bold)
                                         .foregroundStyle(Color.black)
                                         .frame(width: item.char.count > 1 ? 30 : 18, alignment: .leading)
                                     Text(CWDecoderEngine.formatMorseDisplay(item.code))
-                                        .font(.system(.caption2, design: .monospaced).weight(.semibold))
+                                        .appFont(.caption2, weight: .semibold, design: .monospaced)
                                         .foregroundStyle(Color.black)
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
@@ -1620,9 +1621,9 @@ public struct UtilityToolsView: View {
 
     private func statBlock(_ label: String, _ value: String, sub: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.system(.title3, design: .monospaced).bold())
-            Text(sub).font(.caption2).foregroundStyle(.secondary)
+            Text(label).appFont(.caption2).foregroundStyle(.secondary)
+            Text(value).appFont(.title3, weight: .bold, design: .monospaced)
+            Text(sub).appFont(.caption2).foregroundStyle(.secondary)
         }
     }
 

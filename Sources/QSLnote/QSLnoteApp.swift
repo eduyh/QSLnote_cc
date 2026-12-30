@@ -84,6 +84,26 @@ struct QSLnoteApp: App {
                     store.selectedSection = .analytics
                 }
                 .keyboardShortcut("6", modifiers: .command)
+
+                Divider()
+
+                Button("文字を大きく") {
+                    store.increaseUITextSize()
+                }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(!store.uiTextSize.canIncrease)
+
+                Button("文字を小さく") {
+                    store.decreaseUITextSize()
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(!store.uiTextSize.canDecrease)
+
+                Button("文字サイズを標準に戻す") {
+                    store.resetUITextSize()
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(store.uiTextSize == .standard)
             }
         }
     }

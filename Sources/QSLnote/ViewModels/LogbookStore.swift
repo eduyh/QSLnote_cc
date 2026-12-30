@@ -195,6 +195,14 @@ public final class LogbookStore {
     public var statusMessage: String?
     public var errorMessage: String?
 
+    private static let uiTextSizeDefaultsKey = "QSLnote.uiTextSize.v1"
+
+    public var uiTextSize: UITextSize = .standard {
+        didSet {
+            UserDefaults.standard.set(uiTextSize.rawValue, forKey: Self.uiTextSizeDefaultsKey)
+        }
+    }
+
     // QSL Studio state
     public var selectedTemplateID: UUID?
     public var printQueueIDs: Set<UUID> = []
@@ -219,7 +227,30 @@ public final class LogbookStore {
         }
         jarlJCCUpdateService.loadCachedDatasetIfNeeded()
         callsignLookupService.loadLocalCachesIfNeeded()
+        if let storedSize = UITextSize(rawValue: UserDefaults.standard.integer(forKey: Self.uiTextSizeDefaultsKey)) {
+            self.uiTextSize = storedSize
+        }
         reloadAll()
+    }
+
+    public func increaseUITextSize() {
+        let next = uiTextSize.increased
+        guard next != uiTextSize else { return }
+        uiTextSize = next
+        showStatus("文字サイズ: \(next.displayName)")
+    }
+
+    public func decreaseUITextSize() {
+        let next = uiTextSize.decreased
+        guard next != uiTextSize else { return }
+        uiTextSize = next
+        showStatus("文字サイズ: \(next.displayName)")
+    }
+
+    public func resetUITextSize() {
+        guard uiTextSize != .standard else { return }
+        uiTextSize = .standard
+        showStatus("文字サイズ: 標準")
     }
 
     public var databasePath: String {

@@ -153,6 +153,10 @@ public struct QSOEntryView: View {
 
     // Recent table selection & station presets
     @ViewState private var recentSelection: Set<UUID> = []
+    @ViewState private var isRecentQSOsCollapsed: Bool = false
+    @ViewState private var customRecentHeight: CGFloat? = nil
+    @ViewState private var dragStartRecentHeight: CGFloat? = nil
+    @ViewState private var isHoveringSplitDivider: Bool = false
     @ViewState private var isPresentingPresetManager: Bool = false
     @ViewState private var isPresentingSavePresetPopover: Bool = false
     @ViewState private var newPresetName: String = ""
@@ -178,31 +182,104 @@ public struct QSOEntryView: View {
         return store.previousQSOs(forCallsign: callsign)
     }
 
+    private var recentQSOLimit: Int {
+        switch store.uiTextSize {
+        case .standard: return 25
+        case .large: return 10
+        case .extraLarge: return 6
+        }
+    }
+
+    private var defaultRecentPaneHeight: CGFloat {
+        switch store.uiTextSize {
+        case .standard: return 200
+        case .large: return 140
+        case .extraLarge: return 115
+        }
+    }
+
     private var recentQSOs: [QSORecord] {
-        Array(store.qsos.prefix(25))
+        Array(store.qsos.prefix(recentQSOLimit))
+    }
+
+    private var entryCardsScrollView: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 10) {
+                myStationCard
+                qsoMainCard
+                qslAndActionsCard
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private func recentSplitDivider(currentHeight: CGFloat, maxHeight: CGFloat) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .windowBackgroundColor))
+            Divider()
+            Capsule()
+                .fill(isHoveringSplitDivider ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.35))
+                .frame(width: 36, height: 3)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 8)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            if hovering && !isHoveringSplitDivider {
+                isHoveringSplitDivider = true
+                NSCursor.resizeUpDown.push()
+            } else if !hovering && isHoveringSplitDivider {
+                isHoveringSplitDivider = false
+                NSCursor.pop()
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    let base = dragStartRecentHeight ?? currentHeight
+                    if dragStartRecentHeight == nil {
+                        dragStartRecentHeight = currentHeight
+                    }
+                    customRecentHeight = min(maxHeight, max(88, base - value.translation.height))
+                }
+                .onEnded { _ in
+                    dragStartRecentHeight = nil
+                }
+        )
+        .help("上下にドラッグして入力欄と直近ログの高さを調整")
     }
 
     public var body: some View {
+        let scale = store.uiTextSize.scaleFactor
         HSplitView {
-            VStack(spacing: 0) {
-                // Top single-screen entry stack
-                VStack(spacing: 10) {
-                    myStationCard
-                    qsoMainCard
-                    qslAndActionsCard
+            GeometryReader { geo in
+                let maxRecent = max(110, geo.size.height - 340)
+                let currentRecent = min(maxRecent, max(88, customRecentHeight ?? defaultRecentPaneHeight))
+
+                VStack(spacing: 0) {
+                    Divider()
+
+                    entryCardsScrollView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .clipped()
+
+                    if isRecentQSOsCollapsed {
+                        Divider()
+                        recentQSOsHeaderBar
+                    } else {
+                        recentSplitDivider(currentHeight: currentRecent, maxHeight: maxRecent)
+                        recentQSOsSection
+                            .frame(maxWidth: .infinity)
+                            .frame(height: currentRecent)
+                    }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
-
-                Divider()
-
-                // Bottom recent QSOs table
-                recentQSOsSection
-                    .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             }
             .frame(minWidth: 880, idealWidth: 960, maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
 
             if let sheetMode = activePhoneticSheet {
                 PhoneticCheatSheetPanel(
@@ -222,9 +299,9 @@ public struct QSOEntryView: View {
                     }
                 )
                 .frame(
-                    minWidth: sheetMode == .cw ? 310 : (sheetMode == .japanese ? 300 : 240),
-                    idealWidth: sheetMode == .cw ? 360 : (sheetMode == .japanese ? 345 : 265),
-                    maxWidth: 460,
+                    minWidth: ((sheetMode == .cw ? 310 : (sheetMode == .japanese ? 300 : 240)) * scale).rounded(),
+                    idealWidth: ((sheetMode == .cw ? 360 : (sheetMode == .japanese ? 345 : 265)) * scale).rounded(),
+                    maxWidth: (460 * scale).rounded(),
                     maxHeight: .infinity
                 )
                 .clipped()
@@ -232,11 +309,19 @@ public struct QSOEntryView: View {
         }
         .navigationTitle("ログ入力")
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: store.uiTextSize) { _, _ in
+            customRecentHeight = nil
+        }
         .onDisappear {
+            if isHoveringSplitDivider {
+                isHoveringSplitDivider = false
+                NSCursor.pop()
+            }
             cwService.stop()
         }
         .sheet(isPresented: $isPresentingPresetManager) {
             StationPresetEditorSheet(store: store)
+                .appTextScaling(store.uiTextSize)
         }
         .onAppear {
             if !didInitialize {
@@ -383,7 +468,7 @@ public struct QSOEntryView: View {
                     fieldBox("自局コール", width: 116) {
                         TextField("JA1*YZ", text: uppercasedBinding($myCallsign))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                             .focused($focusedField, equals: .myCallsign)
                     }
                     Button {
@@ -395,12 +480,12 @@ public struct QSOEntryView: View {
                                     .controlSize(.small)
                             } else {
                                 Image(systemName: "location.fill")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                             }
                             Text("現在地")
-                                .font(.caption)
+                                .appFont(.caption)
                         }
-                        .frame(height: 18)
+                        .frame(minHeight: 18)
                     }
                     .controlSize(.small)
                     .buttonStyle(.bordered)
@@ -417,7 +502,7 @@ public struct QSOEntryView: View {
                         )
                         TextField("PM95tq", text: uppercasedBinding($myGridSquare))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .myGridSquare)
                             .onChange(of: myGridSquare) { _, newValue in
                                 handleMyGLChanged(newValue)
@@ -435,7 +520,7 @@ public struct QSOEntryView: View {
                         )
                         TextField("東京都渋谷区", text: $myQth)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .myQth)
                             .onChange(of: myQth) { _, newValue in
                                 handleMyQTHChanged(newValue)
@@ -452,7 +537,7 @@ public struct QSOEntryView: View {
                     ) {
                         TextField("数字のみ可 (例: 100113)", text: $myJccJcg)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .myJccJcg)
                             .onChange(of: myJccJcg) { _, newValue in
                                 handleMyJCCChanged(newValue)
@@ -464,31 +549,31 @@ public struct QSOEntryView: View {
                     fieldBox("リグ") {
                         TextField("IC-7300", text: $myRig)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .myRig)
                     }
                     fieldBox("アンテナ") {
                         TextField("7MHz DP", text: $myAntenna)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .myAntenna)
                     }
                     fieldBox("出力 (W)", width: 78) {
                         TextField("50", text: $txPowerText)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .txPower)
                     }
                     fieldBox("自局POTA", width: 112) {
                         TextField("JP-0001", text: uppercasedBinding($myPotaRef))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .myPotaRef)
                     }
                     fieldBox("自局SOTA", width: 112) {
                         TextField("JA/TK-001", text: uppercasedBinding($mySotaRef))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .mySotaRef)
                     }
                 }
@@ -497,7 +582,7 @@ public struct QSOEntryView: View {
         } label: {
             HStack {
                 Label("自局情報", systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                 Spacer()
                 Menu {
                     if store.stationPresets.isEmpty {
@@ -519,7 +604,7 @@ public struct QSOEntryView: View {
                     }
                 } label: {
                     Label("プリセット", systemImage: "bookmark")
-                        .font(.caption2)
+                        .appFont(.caption2)
                 }
                 .menuStyle(.borderlessButton)
                 .controlSize(.mini)
@@ -528,7 +613,7 @@ public struct QSOEntryView: View {
                 .popover(isPresented: $isPresentingSavePresetPopover, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("現在の自局情報をプリセット保存")
-                            .font(.caption.bold())
+                            .appFont(.caption, weight: .bold)
                         TextField("例: 430FM 移動ハンディ", text: $newPresetName)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 210)
@@ -567,13 +652,13 @@ public struct QSOEntryView: View {
                 // Time & previous QSO bar
                 HStack(spacing: 6) {
                     Text("時間")
-                        .font(.caption.bold())
+                        .appFont(.caption, weight: .bold)
                         .foregroundStyle(.secondary)
                         .fixedSize()
 
                     TextField("yyyy-MM-dd", text: $dateText)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(.callout, design: .monospaced))
+                        .appFont(.callout, design: .monospaced)
                         .frame(width: 96)
                         .focused($focusedField, equals: .dateText)
                         .onChange(of: dateText) { _, _ in
@@ -582,7 +667,7 @@ public struct QSOEntryView: View {
 
                     TextField("HH:mm", text: $timeText)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(.callout, design: .monospaced))
+                        .appFont(.callout, design: .monospaced)
                         .frame(width: 56)
                         .focused($focusedField, equals: .timeText)
                         .onChange(of: timeText) { _, _ in
@@ -599,7 +684,7 @@ public struct QSOEntryView: View {
                     .focusable(false)
 
                     Toggle("自動入力", isOn: $isTimeAuto)
-                        .font(.caption)
+                        .appFont(.caption)
                         .toggleStyle(.checkbox)
                         .fixedSize()
                         .help("入力開始で時刻を自動入力")
@@ -616,7 +701,7 @@ public struct QSOEntryView: View {
                     .focusable(false)
 
                     Toggle("終了時刻", isOn: $recordEndTime)
-                        .font(.caption)
+                        .appFont(.caption)
                         .toggleStyle(.checkbox)
                         .fixedSize()
                         .help("登録時に終了時刻も記録")
@@ -626,7 +711,7 @@ public struct QSOEntryView: View {
 
                     if editingID != nil {
                         Text("編集中モード")
-                            .font(.caption.bold())
+                            .appFont(.caption, weight: .bold)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background(Color.orange.opacity(0.2), in: Capsule())
@@ -641,7 +726,7 @@ public struct QSOEntryView: View {
                     ) {
                         HStack(spacing: 6) {
                             Text(info.edgeLabel)
-                                .font(.system(.caption2, design: .monospaced).weight(.semibold))
+                                .appFont(.caption2, weight: .semibold, design: .monospaced)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
@@ -649,7 +734,7 @@ public struct QSOEntryView: View {
                                 let isStrict = note.contains("1アマのみ") || note.contains("3・4アマ不可")
                                 let badgeColor = isStrict ? Color.red : Color.orange
                                 Text("[\(note)]")
-                                    .font(.caption2.bold())
+                                    .appFont(.caption2, weight: .bold)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(badgeColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
@@ -687,7 +772,7 @@ public struct QSOEntryView: View {
                     fieldBox("相手コールサイン *", width: 152) {
                         TextField("例: JH1*BC", text: uppercasedBinding($callsign))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.title3, design: .monospaced).bold())
+                            .appFont(.title3, weight: .bold, design: .monospaced)
                             .focused($focusedField, equals: .callsign)
                             .onChange(of: callsign) { oldVal, newVal in
                                 if oldVal.isEmpty && !newVal.isEmpty {
@@ -705,7 +790,7 @@ public struct QSOEntryView: View {
                         HStack(spacing: 2) {
                             TextField("70cm", text: $band)
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(.callout, design: .monospaced))
+                                .appFont(.callout, design: .monospaced)
                                 .focused($focusedField, equals: .band)
                             Menu {
                                 ForEach(store.effectiveBands, id: \.name) { def in
@@ -722,7 +807,7 @@ public struct QSOEntryView: View {
                                 }
                             } label: {
                                 Image(systemName: "chevron.down")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                             }
                             .menuStyle(.borderlessButton)
                             .frame(width: 18)
@@ -733,10 +818,10 @@ public struct QSOEntryView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Text("周波数 (MHz)")
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(.secondary)
                             Text(RadioHelpers.formattedStepLabel(forBand: band, mode: mode))
-                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                .appFont(size: 9, weight: .semibold, design: .monospaced)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 0.5)
                                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 3))
@@ -745,7 +830,7 @@ public struct QSOEntryView: View {
                         HStack(spacing: 2) {
                             TextField("433.000", text: $frequencyText)
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(.callout, design: .monospaced))
+                                .appFont(.callout, design: .monospaced)
                                 .focused($focusedField, equals: .frequency)
                                 .onChange(of: frequencyText) { oldVal, newVal in
                                     if oldVal.isEmpty && !newVal.isEmpty {
@@ -773,7 +858,7 @@ public struct QSOEntryView: View {
                         HStack(spacing: 2) {
                             TextField("FM", text: uppercasedBinding($mode))
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(.callout, design: .monospaced))
+                                .appFont(.callout, design: .monospaced)
                                 .focused($focusedField, equals: .mode)
                                 .onChange(of: mode) { _, newMode in
                                     let def = RadioHelpers.defaultRST(forMode: newMode)
@@ -788,7 +873,7 @@ public struct QSOEntryView: View {
                                 }
                             } label: {
                                 Image(systemName: "chevron.down")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                             }
                             .menuStyle(.borderlessButton)
                             .frame(width: 18)
@@ -799,7 +884,7 @@ public struct QSOEntryView: View {
                     fieldBox(RadioHelpers.isDigitalSNRMode(mode) ? "相手RST (dB)" : "相手RST (送)", width: 86) {
                         TextField(RadioHelpers.isDigitalSNRMode(mode) ? "-10 / +05" : "59", text: $rstSent)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .rstSent)
                             .onChange(of: rstSent) { _, _ in
                                 if focusedField == .rstSent { rstSentEditedManually = true }
@@ -809,7 +894,7 @@ public struct QSOEntryView: View {
                     fieldBox(RadioHelpers.isDigitalSNRMode(mode) ? "自局RST (dB)" : "自局RST (受)", width: 86) {
                         TextField(RadioHelpers.isDigitalSNRMode(mode) ? "-10 / +05" : "59", text: $rstRcvd)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .rstRcvd)
                             .onChange(of: rstRcvd) { _, _ in
                                 if focusedField == .rstRcvd { rstRcvdEditedManually = true }
@@ -824,7 +909,7 @@ public struct QSOEntryView: View {
                     fieldBox("相手の名前", width: 155) {
                         TextField("例: 太郎 / Ken", text: $operatorName)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .operatorName)
                     }
                     jccFieldBox(
@@ -842,7 +927,7 @@ public struct QSOEntryView: View {
                     ) {
                         TextField("数字のみ可 (例: 1101)", text: $jccJcg)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .jccJcg)
                             .onChange(of: jccJcg) { _, newValue in
                                 handlePartnerJCCChanged(newValue)
@@ -857,7 +942,7 @@ public struct QSOEntryView: View {
                         )
                         TextField("PM95tl", text: uppercasedBinding($gridSquare))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .gridSquare)
                             .onChange(of: gridSquare) { _, newValue in
                                 handlePartnerGLChanged(newValue)
@@ -875,7 +960,7 @@ public struct QSOEntryView: View {
                         )
                         TextField("神奈川県横浜市", text: $qth)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .qth)
                             .onChange(of: qth) { _, newValue in
                                 handlePartnerQTHChanged(newValue)
@@ -889,31 +974,31 @@ public struct QSOEntryView: View {
                     fieldBox("相手POTA", width: 110) {
                         TextField("JP-1234", text: uppercasedBinding($theirPotaRef))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .theirPotaRef)
                     }
                     fieldBox("相手SOTA", width: 104) {
                         TextField("JA/KN-005", text: uppercasedBinding($sotaRef))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .sotaRef)
                     }
                     fieldBox("相手リグ", width: 122) {
                         TextField("FT-991A", text: $theirRig)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .theirRig)
                     }
                     fieldBox("メモ (COMMENT)") {
                         TextField("交信内容・信号状態など", text: $remarks)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .remarks)
                     }
                     fieldBox("QSLカード付記欄 (QSLMSG)") {
                         TextField("TNX FB QSO! 73", text: $qslMessage)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .qslMessage)
                     }
                 }
@@ -923,7 +1008,7 @@ public struct QSOEntryView: View {
                     fieldBox("コンテスト") {
                         TextField("ALL JA", text: $contestId)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .contestId)
                     }
                     .frame(minWidth: 84)
@@ -931,19 +1016,19 @@ public struct QSOEntryView: View {
                     fieldBox("送信No", width: 54) {
                         TextField("001", text: $stxString)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .stxString)
                     }
                     fieldBox("受信No", width: 54) {
                         TextField("002", text: $srxString)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .srxString)
                     }
                     fieldBox("その他アワード") {
                         TextField("藩・城・道の駅・WWFF等", text: $otherAward)
                             .textFieldStyle(.roundedBorder)
-                            .font(.callout)
+                            .appFont(.callout)
                             .focused($focusedField, equals: .otherAward)
                     }
                     .frame(minWidth: 94)
@@ -951,14 +1036,14 @@ public struct QSOEntryView: View {
                     fieldBox("DXCC", width: 50) {
                         TextField("339", text: $dxcc)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .dxcc)
                     }
                     fieldBox("大陸", width: 64) {
                         HStack(spacing: 1) {
                             TextField("AS", text: uppercasedBinding($continent))
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(.callout, design: .monospaced))
+                                .appFont(.callout, design: .monospaced)
                                 .focused($focusedField, equals: .continent)
                             Menu {
                                 ForEach(RadioHelpers.continents, id: \.self) { cont in
@@ -966,7 +1051,7 @@ public struct QSOEntryView: View {
                                 }
                             } label: {
                                 Image(systemName: "chevron.down")
-                                    .font(.caption2)
+                                    .appFont(.caption2)
                             }
                             .menuStyle(.borderlessButton)
                             .frame(width: 16)
@@ -976,31 +1061,31 @@ public struct QSOEntryView: View {
                     fieldBox("ITUzone", width: 52) {
                         TextField("45", text: $ituZone)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .ituZone)
                     }
                     fieldBox("CQzone", width: 52) {
                         TextField("25", text: $cqZone)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .cqZone)
                     }
                     fieldBox("IOTA", width: 70) {
                         TextField("AS-007", text: uppercasedBinding($iota))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .iota)
                     }
                     fieldBox("STATE", width: 60) {
                         TextField("CA", text: uppercasedBinding($state))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .state)
                     }
                     fieldBox("衛星", width: 64) {
                         TextField("RS-44", text: uppercasedBinding($satName))
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(.callout, design: .monospaced))
+                            .appFont(.callout, design: .monospaced)
                             .focused($focusedField, equals: .satName)
                     }
                 }
@@ -1010,7 +1095,7 @@ public struct QSOEntryView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                         Text(warning)
-                            .font(.caption)
+                            .appFont(.caption)
                             .foregroundStyle(.orange)
                         Spacer()
                     }
@@ -1020,7 +1105,7 @@ public struct QSOEntryView: View {
             .padding(6)
         } label: {
             Label("交信情報 (TABキーで全項目を移動 / ⌘↩で登録)", systemImage: "square.and.pencil")
-                .font(.caption.bold())
+                .appFont(.caption, weight: .bold)
         }
     }
 
@@ -1102,7 +1187,7 @@ public struct QSOEntryView: View {
 
                 TextField("QSL Via", text: $qslVia)
                     .textFieldStyle(.roundedBorder)
-                    .font(.caption)
+                    .appFont(.caption)
                     .frame(width: 84)
                     .focused($focusedField, equals: .qslVia)
 
@@ -1139,39 +1224,58 @@ public struct QSOEntryView: View {
             .padding(.vertical, 2)
         } label: {
             Label("QSLカードについて", systemImage: "rectangle.and.pencil.and.ellipsis")
-                .font(.caption.bold())
+                .appFont(.caption, weight: .bold)
         }
     }
 
     // MARK: - Section 4: Recent QSOs Table
 
+    private var recentQSOsHeaderBar: some View {
+        HStack {
+            Label("直近の交信ログ (最新 \(recentQSOs.count) / 全 \(store.qsos.count) 件)", systemImage: "clock")
+                .appFont(.caption, weight: .bold)
+                .foregroundStyle(.secondary)
+            if !isRecentQSOsCollapsed {
+                Text("※ 行をクリックすると上のフォームで再編集できます")
+                    .appFont(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer()
+            Button {
+                isRecentQSOsCollapsed.toggle()
+            } label: {
+                Label(
+                    isRecentQSOsCollapsed ? "直近ログを表示" : "たたむ",
+                    systemImage: isRecentQSOsCollapsed ? "chevron.up" : "chevron.down"
+                )
+            }
+            .controlSize(.small)
+            .buttonStyle(.borderless)
+            .focusable(false)
+            .help(isRecentQSOsCollapsed ? "直近の交信ログ一覧を展開" : "直近の交信ログ一覧を折りたたんで入力欄を広くする")
+
+            Button("全件一覧・検索へ →") {
+                store.selectedSection = .logbook
+            }
+            .controlSize(.small)
+            .buttonStyle(.link)
+            .focusable(false)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
     private var recentQSOsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Label("直近の交信ログ (最新 \(recentQSOs.count) / 全 \(store.qsos.count) 件)", systemImage: "clock")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-                Text("※ 行をクリックすると上のフォームで再編集できます")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Spacer()
-                Button("全件一覧・検索へ →") {
-                    store.selectedSection = .logbook
-                }
-                .controlSize(.small)
-                .buttonStyle(.link)
-                .focusable(false)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .background(.bar)
+            recentQSOsHeaderBar
 
             Divider()
 
             if recentQSOs.isEmpty {
                 VStack(spacing: 8) {
                     Text("まだ交信ログがありません。上の「相手コールサイン」に入力して ⌘↩ で登録できます。")
-                        .font(.callout)
+                        .appFont(.callout)
                         .foregroundStyle(.secondary)
                     Button("サンプルデータを読み込む") {
                         store.loadSampleData()
@@ -1184,7 +1288,7 @@ public struct QSOEntryView: View {
                     Group {
                         TableColumn("日時 (\(store.stationProfile.displayTimezone.shortLabel))") { (qso: QSORecord) in
                             Text(RadioHelpers.formatCompactDateTime(qso.qsoDateTime, timezone: store.stationProfile.displayTimezone))
-                                .font(.system(.caption2, design: .monospaced))
+                                .appFont(.caption2, design: .monospaced)
                                 .lineLimit(1)
                                 .contentShape(Rectangle())
                                 .onTapGesture { loadQSOForEditing(qso) }
@@ -1193,7 +1297,7 @@ public struct QSOEntryView: View {
 
                         TableColumn("コール") { (qso: QSORecord) in
                             Text(qso.callsign)
-                                .font(.system(.caption, design: .monospaced).bold())
+                                .appFont(.caption, weight: .bold, design: .monospaced)
                                 .lineLimit(1)
                                 .contentShape(Rectangle())
                                 .onTapGesture { loadQSOForEditing(qso) }
@@ -1203,7 +1307,7 @@ public struct QSOEntryView: View {
                         TableColumn("回数") { (qso: QSORecord) in
                             let info = store.historyInfo(for: qso.id)
                             Text("\(info.ordinal)回")
-                                .font(.system(size: 10, weight: info.ordinal > 1 ? .bold : .regular))
+                                .appFont(size: 10, weight: info.ordinal > 1 ? .bold : .regular)
                                 .padding(.horizontal, info.ordinal > 1 ? 4 : 0)
                                 .padding(.vertical, 1)
                                 .background(info.ordinal > 1 ? Color.blue.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 3))
@@ -1216,7 +1320,7 @@ public struct QSOEntryView: View {
                         TableColumn("過去バンド") { (qso: QSORecord) in
                             let info = store.historyInfo(for: qso.id)
                             Text(info.pastBands.isEmpty ? "—" : info.pastBands.joined(separator: ","))
-                                .font(.system(.caption2, design: .monospaced))
+                                .appFont(.caption2, design: .monospaced)
                                 .foregroundStyle(info.pastBands.isEmpty ? .tertiary : .secondary)
                                 .lineLimit(1)
                                 .help(info.pastBands.isEmpty ? "初回交信" : "過去の交信バンド: \(info.pastBands.joined(separator: ", "))")
@@ -1227,7 +1331,7 @@ public struct QSOEntryView: View {
 
                         TableColumn("バンド/周波数") { (qso: QSORecord) in
                             Text(qso.frequencyMHz != nil ? "\(qso.band) \(qso.formattedFrequency)" : qso.band)
-                                .font(.system(.caption2, design: .monospaced))
+                                .appFont(.caption2, design: .monospaced)
                                 .lineLimit(1)
                                 .contentShape(Rectangle())
                                 .onTapGesture { loadQSOForEditing(qso) }
@@ -1236,7 +1340,7 @@ public struct QSOEntryView: View {
 
                         TableColumn("モード") { (qso: QSORecord) in
                             Text(qso.displayMode)
-                                .font(.caption2.bold())
+                                .appFont(.caption2, weight: .bold)
                                 .lineLimit(1)
                                 .contentShape(Rectangle())
                                 .onTapGesture { loadQSOForEditing(qso) }
@@ -1247,7 +1351,7 @@ public struct QSOEntryView: View {
                     Group {
                         TableColumn("RST") { (qso: QSORecord) in
                             Text("\(qso.rstSent)/\(qso.rstRcvd)")
-                                .font(.system(.caption2, design: .monospaced))
+                                .appFont(.caption2, design: .monospaced)
                                 .lineLimit(1)
                                 .contentShape(Rectangle())
                                 .onTapGesture { loadQSOForEditing(qso) }
@@ -1256,7 +1360,7 @@ public struct QSOEntryView: View {
 
                         TableColumn("名前") { (qso: QSORecord) in
                             Text(qso.operatorName.isEmpty ? "—" : qso.operatorName)
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(qso.operatorName.isEmpty ? .tertiary : .primary)
                                 .lineLimit(1)
                                 .contentShape(Rectangle())
@@ -1267,7 +1371,7 @@ public struct QSOEntryView: View {
                         TableColumn("QTH / JCC") { (qso: QSORecord) in
                             let text = [qso.qth, qso.jccJcg].filter { !$0.isEmpty }.joined(separator: " ")
                             Text(text.isEmpty ? "—" : text)
-                                .font(.caption2)
+                                .appFont(.caption2)
                                 .foregroundStyle(text.isEmpty ? .tertiary : .primary)
                                 .lineLimit(1)
                                 .contentShape(Rectangle())
@@ -1341,12 +1445,12 @@ public struct QSOEntryView: View {
             let info = store.historyInfo(for: editID)
             VStack(alignment: .leading, spacing: 2) {
                 Text(info.pastBands.isEmpty ? "交信回数" : "過去:\(info.pastBands.joined(separator: ","))")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .help(info.pastBands.isEmpty ? "初回交信" : "過去の交信バンド: \(info.pastBands.joined(separator: ", "))")
                 Text("\(info.ordinal)回目")
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
                     .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
@@ -1357,13 +1461,13 @@ public struct QSOEntryView: View {
             let pastBands = RadioHelpers.orderedUniqueBands(from: matchedPreviousQSOs)
             VStack(alignment: .leading, spacing: 2) {
                 Text(pastBands.isEmpty ? "交信回数" : "過去:\(pastBands.joined(separator: ","))")
-                    .font(.system(.caption2, design: .monospaced))
+                    .appFont(.caption2, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .help(pastBands.isEmpty ? "過去交信あり" : "過去の交信バンド: \(pastBands.joined(separator: ", "))")
                 HStack(spacing: 4) {
                     Text("\(matchedPreviousQSOs.count + 1)回目")
-                        .font(.caption.bold())
+                        .appFont(.caption, weight: .bold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 4)
                         .background(Color.blue.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
@@ -1381,11 +1485,11 @@ public struct QSOEntryView: View {
         } else if trimmed.count >= 3 {
             VStack(alignment: .leading, spacing: 2) {
                 Text("交信回数")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text("1回目")
-                    .font(.caption.bold())
+                    .appFont(.caption, weight: .bold)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
                     .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
@@ -1395,11 +1499,11 @@ public struct QSOEntryView: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text("交信回数")
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text("—")
-                    .font(.caption)
+                    .appFont(.caption)
                     .foregroundStyle(.tertiary)
                     .frame(height: 28)
             }
@@ -1409,7 +1513,7 @@ public struct QSOEntryView: View {
     private func fieldBox<Content: View>(_ label: String, width: CGFloat? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             content()
@@ -1426,7 +1530,7 @@ public struct QSOEntryView: View {
     ) -> some View {
         HStack(spacing: 4) {
             Text(label)
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             if isResolving {
@@ -1437,7 +1541,7 @@ public struct QSOEntryView: View {
             }
             if isTentative {
                 Text("仮入力")
-                    .font(.system(size: 9, weight: .bold))
+                    .appFont(size: 9, weight: .bold)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 0.5)
                     .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 3))
@@ -1462,7 +1566,7 @@ public struct QSOEntryView: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Text(label)
-                    .font(.caption2)
+                    .appFont(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if isResolving {
@@ -1473,7 +1577,7 @@ public struct QSOEntryView: View {
                 }
                 if isTentative {
                     Text("仮入力")
-                        .font(.system(size: 9, weight: .bold))
+                        .appFont(size: 9, weight: .bold)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 0.5)
                         .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 3))
@@ -1482,7 +1586,7 @@ public struct QSOEntryView: View {
                 }
                 if let detected {
                     Text(detected)
-                        .font(.system(size: 9, weight: .bold))
+                        .appFont(size: 9, weight: .bold)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 0.5)
                         .background(detected == "JCC" ? Color.blue.opacity(0.18) : Color.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 3))
@@ -1493,7 +1597,7 @@ public struct QSOEntryView: View {
                         onApplyArea(resolved.fullDisplayName)
                     } label: {
                         Text(resolved.areaName)
-                            .font(.system(size: 9, weight: .semibold))
+                            .appFont(size: 9, weight: .semibold)
                             .lineLimit(1)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 0.5)
@@ -1505,7 +1609,7 @@ public struct QSOEntryView: View {
                     .help("クリックで相手QTHに「\(resolved.fullDisplayName)」を反映")
                 } else if let resolved {
                     Text(resolved.areaName)
-                        .font(.system(size: 9))
+                        .appFont(size: 9)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -2016,7 +2120,7 @@ public struct QSOEntryView: View {
                         .frame(width: 6, height: 6)
                 }
                 Text(target.rawValue)
-                    .font(.caption2.bold())
+                    .appFont(.caption2, weight: .bold)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -2053,7 +2157,7 @@ public struct QSOEntryView: View {
         let canQuery = trimmed.count >= 3 && settings.hasAnyOnlineProviderEnabled
         VStack(alignment: .leading, spacing: 2) {
             Text("照会")
-                .font(.caption2)
+                .appFont(.caption2)
                 .foregroundStyle(.secondary)
             HStack(spacing: 3) {
                 Button {
@@ -2102,7 +2206,7 @@ public struct QSOEntryView: View {
                 if showLoTW, let date = membership.lotwLastUpload {
                     let ym = String(date.prefix(7))
                     Text("LoTW (\(ym))")
-                        .font(.system(size: 10, weight: .bold))
+                        .appFont(size: 10, weight: .bold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Color.green.opacity(0.16), in: Capsule())
@@ -2111,7 +2215,7 @@ public struct QSOEntryView: View {
                 }
                 if showEQSL {
                     Text("eQSL AG")
-                        .font(.system(size: 10, weight: .bold))
+                        .appFont(size: 10, weight: .bold)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Color.blue.opacity(0.16), in: Capsule())
@@ -2120,7 +2224,7 @@ public struct QSOEntryView: View {
                 }
                 if let summary = lastLookupSummary, !summary.isEmpty {
                     Text(summary)
-                        .font(.caption2)
+                        .appFont(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(summary)

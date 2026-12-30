@@ -101,10 +101,10 @@ public struct ElectronicQSLView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text("\(service.displayName) 対象交信: \(unissuedList.count)件")
-                    .font(.headline)
+                    .appFont(.headline)
                 Toggle("送信予定 (予) のみ表示", isOn: $showQueuedOnly)
                     .toggleStyle(.checkbox)
-                    .font(.caption)
+                    .appFont(.caption)
                     .onChange(of: showQueuedOnly) { _, _ in
                         if !availableMyCallsigns.contains(selectedMyCallFilter) {
                             selectedMyCallFilter = "すべて"
@@ -152,14 +152,14 @@ public struct ElectronicQSLView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                             Text("選択中のQSOに未設定項目があります（\(parts)）。各行の編集ボタンまたは「自局設定」で入力してください。")
-                                .font(.caption)
+                                .appFont(.caption)
                         }
                     }
                     if showMixedCallWarning {
                         HStack(spacing: 6) {
                             Image(systemName: "info.circle.fill").foregroundStyle(.orange)
                             Text("自局コールが複数混在しています (\(distinctSelectedMyCalls.joined(separator: ", "))) — eQSLではコールサイン/QTH Nickname別に出力してください。")
-                                .font(.caption)
+                                .appFont(.caption)
                         }
                     }
                 }
@@ -174,12 +174,12 @@ public struct ElectronicQSLView: View {
             if unissuedList.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 40))
+                        .appFont(size: 40)
                         .foregroundStyle(.green)
                     Text("\(service.displayName) の未発行QSOはありません")
-                        .font(.headline)
+                        .appFont(.headline)
                     Text("すべての交信ログが発行済みです。")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -199,14 +199,14 @@ public struct ElectronicQSLView: View {
 
                     TableColumn("日時 (\(store.stationProfile.displayTimezone.shortLabel))") { (qso: QSORecord) in
                         Text(RadioHelpers.formatDateTime(qso.qsoDateTime, timezone: store.stationProfile.displayTimezone))
-                            .font(.system(.caption, design: .monospaced))
+                            .appFont(.caption, design: .monospaced)
                             .lineLimit(1)
                     }
                     .width(min: 112, ideal: 124)
 
                     TableColumn("相手コール") { (qso: QSORecord) in
                         Text(qso.callsign)
-                            .font(.system(.callout, design: .monospaced).bold())
+                            .appFont(.callout, weight: .bold, design: .monospaced)
                             .lineLimit(1)
                     }
                     .width(min: 86, ideal: 102)
@@ -216,11 +216,11 @@ public struct ElectronicQSLView: View {
                         let effective = effectiveMyCallsign(qso)
                         if effective.isEmpty {
                             Text("未設定")
-                                .font(.caption2.bold())
+                                .appFont(.caption2, weight: .bold)
                                 .foregroundStyle(.orange)
                         } else {
                             Text(effective)
-                                .font(.system(.caption, design: .monospaced).bold())
+                                .appFont(.caption, weight: .bold, design: .monospaced)
                                 .foregroundStyle(hasOwn ? .primary : .secondary)
                                 .lineLimit(1)
                                 .help(hasOwn ? "QSO個別の自局コール (STATION_CALLSIGN)" : "自局設定から引き継ぎ (STATION_CALLSIGN)")
@@ -233,11 +233,11 @@ public struct ElectronicQSLView: View {
                         let effective = effectiveMyGridSquare(qso)
                         if effective.isEmpty {
                             Text("未設定")
-                                .font(.caption2.bold())
+                                .appFont(.caption2, weight: .bold)
                                 .foregroundStyle(.orange)
                         } else {
                             Text(effective)
-                                .font(.system(.caption, design: .monospaced))
+                                .appFont(.caption, design: .monospaced)
                                 .foregroundStyle(hasOwn ? .primary : .secondary)
                                 .lineLimit(1)
                                 .help(hasOwn ? "QSO個別の自局GL (MY_GRIDSQUARE)" : "自局設定から引き継ぎ (MY_GRIDSQUARE)")
@@ -247,14 +247,14 @@ public struct ElectronicQSLView: View {
 
                     TableColumn("バンド / モード") { (qso: QSORecord) in
                         Text("\(qso.band) \(qso.displayMode)")
-                            .font(.caption)
+                            .appFont(.caption)
                             .lineLimit(1)
                     }
                     .width(min: 82, ideal: 94)
 
                     TableColumn("RST") { (qso: QSORecord) in
                         Text("\(qso.rstSent)/\(qso.rstRcvd)")
-                            .font(.system(.caption, design: .monospaced))
+                            .appFont(.caption, design: .monospaced)
                             .lineLimit(1)
                     }
                     .width(min: 58, ideal: 68)
@@ -262,7 +262,7 @@ public struct ElectronicQSLView: View {
                     TableColumn("相手GL") { (qso: QSORecord) in
                         let gl = qso.gridSquare.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                         Text(gl.isEmpty ? "—" : gl)
-                            .font(.system(.caption, design: .monospaced))
+                            .appFont(.caption, design: .monospaced)
                             .foregroundStyle(gl.isEmpty ? .tertiary : .primary)
                             .lineLimit(1)
                     }
@@ -270,7 +270,7 @@ public struct ElectronicQSLView: View {
 
                     TableColumn("QTH / 備考") { (qso: QSORecord) in
                         Text([qso.qth, qso.remarks].filter { !$0.isEmpty }.joined(separator: " • "))
-                            .font(.caption)
+                            .appFont(.caption)
                             .lineLimit(1)
                     }
                     .width(min: 100, ideal: 150)
@@ -310,7 +310,7 @@ public struct ElectronicQSLView: View {
 
                 if !loadedFilename.isEmpty {
                     Text("読込済: \(loadedFilename)")
-                        .font(.caption)
+                        .appFont(.caption)
                         .foregroundStyle(.secondary)
                 }
 
@@ -344,13 +344,13 @@ public struct ElectronicQSLView: View {
                         List(analysis.newlyConfirmed) { match in
                             HStack {
                                 Text(match.existing.callsign)
-                                    .font(.system(.callout, design: .monospaced).bold())
+                                    .appFont(.callout, weight: .bold, design: .monospaced)
                                 Text("\(match.existing.band) \(match.existing.displayMode)")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Text(RadioHelpers.formatDateTime(match.existing.qsoDateTime, timezone: store.stationProfile.displayTimezone))
-                                    .font(.system(.caption, design: .monospaced))
+                                    .appFont(.caption, design: .monospaced)
                             }
                         }
                     }
@@ -359,13 +359,13 @@ public struct ElectronicQSLView: View {
                         List(analysis.unmatchedIncoming) { inc in
                             HStack {
                                 Text(inc.callsign)
-                                    .font(.system(.callout, design: .monospaced))
+                                    .appFont(.callout, design: .monospaced)
                                 Text("\(inc.band) \(inc.displayMode)")
-                                    .font(.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Text(RadioHelpers.formatDateTime(inc.qsoDateTime, timezone: store.stationProfile.displayTimezone))
-                                    .font(.system(.caption, design: .monospaced))
+                                    .appFont(.caption, design: .monospaced)
                             }
                         }
                     }
@@ -373,10 +373,10 @@ public struct ElectronicQSLView: View {
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "envelope.badge.shield.half.filled")
-                        .font(.system(size: 40))
+                        .appFont(size: 40)
                         .foregroundStyle(.tertiary)
                     Text("eQSL / LoTW 等からダウンロードした確認済みADIFを読み込むと、自動で照合します")
-                        .font(.callout)
+                        .appFont(.callout)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -442,10 +442,10 @@ private struct StatCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.caption)
+                .appFont(.caption)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.title3.bold())
+                .appFont(.title3, weight: .bold)
                 .foregroundStyle(color)
         }
         .padding(.horizontal, 14)

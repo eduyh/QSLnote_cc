@@ -1863,4 +1863,21 @@ struct QSLnoteCoreTests {
         #expect(w6.ituZone == "6")
         #expect(CallsignLookupParsers.lookupCTY(callsign: "VK2TEST", database: .builtInFallback)?.dxcc == "150")
     }
+
+    @Test("UITextSize enforces 3-step standard/large/extraLarge bounds and minimum readable point floor")
+    func uiTextSizeScalingTest() {
+        #expect(UITextSize.allCases == [.standard, .large, .extraLarge])
+        #expect(UITextSize.standard.canDecrease == false)
+        #expect(UITextSize.standard.decreased == .standard)
+        #expect(UITextSize.standard.increased == .large)
+        #expect(UITextSize.large.increased == .extraLarge)
+        #expect(UITextSize.extraLarge.canIncrease == false)
+        #expect(UITextSize.extraLarge.increased == .extraLarge)
+
+        #expect(UITextSize.standard.scaledSize(9) == 9)
+        #expect(UITextSize.large.scaledSize(9) >= 12.5)
+        #expect(UITextSize.extraLarge.scaledSize(9) >= 14.5)
+        #expect(UITextSize.large.scaledSize(40) > 40)
+        #expect(UITextSize.extraLarge.scaledSize(40) > UITextSize.large.scaledSize(40))
+    }
 }
