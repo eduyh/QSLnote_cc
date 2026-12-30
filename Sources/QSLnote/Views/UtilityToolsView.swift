@@ -331,19 +331,44 @@ public struct UtilityToolsView: View {
         }
     }
 
+    private struct MapSearchResult: Sendable {
+        let latitude: Double
+        let longitude: Double
+        let name: String?
+    }
+
+    private nonisolated static func searchLocation(query: String) async throws -> MapSearchResult? {
+        try await withCheckedThrowingContinuation { continuation in
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = query
+            MKLocalSearch(request: request).start { response, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let item = response?.mapItems.first else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let coord = item.placemark.coordinate
+                continuation.resume(returning: MapSearchResult(
+                    latitude: coord.latitude,
+                    longitude: coord.longitude,
+                    name: item.name
+                ))
+            }
+        }
+    }
+
     private func performMapSearch() {
         let query = mapSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
         mapIsLoading = true
         Task { @MainActor in
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = query
             do {
-                let response = try await MKLocalSearch(request: request).start()
-                if let item = response.mapItems.first {
-                    let coord = item.placemark.coordinate
-                    setMapPin(lat: coord.latitude, lon: coord.longitude, span: 0.06, moveCamera: true)
-                    store.showStatus("「\(item.name ?? query)」へ移動しました。")
+                if let result = try await Self.searchLocation(query: query) {
+                    setMapPin(lat: result.latitude, lon: result.longitude, span: 0.06, moveCamera: true)
+                    store.showStatus("「\(result.name ?? query)」へ移動しました。")
                 } else {
                     mapIsLoading = false
                     store.errorMessage = "「\(query)」に一致する場所が見つかりませんでした。"
