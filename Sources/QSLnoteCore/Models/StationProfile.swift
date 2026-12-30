@@ -28,6 +28,90 @@ public enum DisplayTimezone: String, Codable, CaseIterable, Identifiable, Sendab
     }
 }
 
+public enum CallsignLookupProvider: String, Codable, CaseIterable, Identifiable, Sendable {
+    case qrz
+    case hamQTH
+    case micJapan
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .qrz: return "QRZ.com"
+        case .hamQTH: return "HamQTH"
+        case .micJapan: return "総務省API"
+        }
+    }
+}
+
+public struct CallsignLookupSettings: Codable, Equatable, Sendable {
+    public var autoLookupOnCallsignCommit: Bool
+    public var showQRZWebButton: Bool
+    public var enableQRZLookup: Bool
+    public var qrzUsername: String
+    public var enableHamQTHLookup: Bool
+    public var hamQTHUsername: String
+    public var enableMICJapanLookup: Bool
+    public var skipMICForPortableCallsigns: Bool
+    public var enableLoTWUserBadge: Bool
+    public var enableEQSLMemberBadge: Bool
+    public var autoAdjustQSLStatusFromBadges: Bool
+    public var enableCTYAutoFill: Bool
+    public var lookupPriority: [CallsignLookupProvider]
+
+    public init(
+        autoLookupOnCallsignCommit: Bool = false,
+        showQRZWebButton: Bool = true,
+        enableQRZLookup: Bool = false,
+        qrzUsername: String = "",
+        enableHamQTHLookup: Bool = false,
+        hamQTHUsername: String = "",
+        enableMICJapanLookup: Bool = true,
+        skipMICForPortableCallsigns: Bool = true,
+        enableLoTWUserBadge: Bool = true,
+        enableEQSLMemberBadge: Bool = true,
+        autoAdjustQSLStatusFromBadges: Bool = false,
+        enableCTYAutoFill: Bool = true,
+        lookupPriority: [CallsignLookupProvider] = [.qrz, .hamQTH, .micJapan]
+    ) {
+        self.autoLookupOnCallsignCommit = autoLookupOnCallsignCommit
+        self.showQRZWebButton = showQRZWebButton
+        self.enableQRZLookup = enableQRZLookup
+        self.qrzUsername = qrzUsername
+        self.enableHamQTHLookup = enableHamQTHLookup
+        self.hamQTHUsername = hamQTHUsername
+        self.enableMICJapanLookup = enableMICJapanLookup
+        self.skipMICForPortableCallsigns = skipMICForPortableCallsigns
+        self.enableLoTWUserBadge = enableLoTWUserBadge
+        self.enableEQSLMemberBadge = enableEQSLMemberBadge
+        self.autoAdjustQSLStatusFromBadges = autoAdjustQSLStatusFromBadges
+        self.enableCTYAutoFill = enableCTYAutoFill
+        self.lookupPriority = lookupPriority.isEmpty ? [.qrz, .hamQTH, .micJapan] : lookupPriority
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        autoLookupOnCallsignCommit = try c.decodeIfPresent(Bool.self, forKey: .autoLookupOnCallsignCommit) ?? false
+        showQRZWebButton = try c.decodeIfPresent(Bool.self, forKey: .showQRZWebButton) ?? true
+        enableQRZLookup = try c.decodeIfPresent(Bool.self, forKey: .enableQRZLookup) ?? false
+        qrzUsername = try c.decodeIfPresent(String.self, forKey: .qrzUsername) ?? ""
+        enableHamQTHLookup = try c.decodeIfPresent(Bool.self, forKey: .enableHamQTHLookup) ?? false
+        hamQTHUsername = try c.decodeIfPresent(String.self, forKey: .hamQTHUsername) ?? ""
+        enableMICJapanLookup = try c.decodeIfPresent(Bool.self, forKey: .enableMICJapanLookup) ?? true
+        skipMICForPortableCallsigns = try c.decodeIfPresent(Bool.self, forKey: .skipMICForPortableCallsigns) ?? true
+        enableLoTWUserBadge = try c.decodeIfPresent(Bool.self, forKey: .enableLoTWUserBadge) ?? true
+        enableEQSLMemberBadge = try c.decodeIfPresent(Bool.self, forKey: .enableEQSLMemberBadge) ?? true
+        autoAdjustQSLStatusFromBadges = try c.decodeIfPresent(Bool.self, forKey: .autoAdjustQSLStatusFromBadges) ?? false
+        enableCTYAutoFill = try c.decodeIfPresent(Bool.self, forKey: .enableCTYAutoFill) ?? true
+        let decodedPriority = try c.decodeIfPresent([CallsignLookupProvider].self, forKey: .lookupPriority) ?? [.qrz, .hamQTH, .micJapan]
+        lookupPriority = decodedPriority.isEmpty ? [.qrz, .hamQTH, .micJapan] : decodedPriority
+    }
+
+    public var hasAnyOnlineProviderEnabled: Bool {
+        enableQRZLookup || enableHamQTHLookup || enableMICJapanLookup
+    }
+}
+
 public struct StationProfile: Codable, Equatable, Sendable {
     public var myCallsign: String
     public var operatorName: String
@@ -55,6 +139,7 @@ public struct StationProfile: Codable, Equatable, Sendable {
     public var defaultLotwRcvdStatus: QSLReceiveStatus
     public var defaultCustomEqslStatus: QSLSendStatus
     public var defaultCustomEqslRcvdStatus: QSLReceiveStatus
+    public var lookupSettings: CallsignLookupSettings
 
     public init(
         myCallsign: String = "",
@@ -82,7 +167,8 @@ public struct StationProfile: Codable, Equatable, Sendable {
         defaultLotwStatus: QSLSendStatus = .queued,
         defaultLotwRcvdStatus: QSLReceiveStatus = .pending,
         defaultCustomEqslStatus: QSLSendStatus = .none,
-        defaultCustomEqslRcvdStatus: QSLReceiveStatus = .none
+        defaultCustomEqslRcvdStatus: QSLReceiveStatus = .none,
+        lookupSettings: CallsignLookupSettings = CallsignLookupSettings()
     ) {
         self.myCallsign = myCallsign
         self.operatorName = operatorName
@@ -110,6 +196,7 @@ public struct StationProfile: Codable, Equatable, Sendable {
         self.defaultLotwRcvdStatus = defaultLotwRcvdStatus
         self.defaultCustomEqslStatus = defaultCustomEqslStatus
         self.defaultCustomEqslRcvdStatus = defaultCustomEqslRcvdStatus
+        self.lookupSettings = lookupSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -140,6 +227,7 @@ public struct StationProfile: Codable, Equatable, Sendable {
         defaultLotwRcvdStatus = try c.decodeIfPresent(QSLReceiveStatus.self, forKey: .defaultLotwRcvdStatus) ?? .pending
         defaultCustomEqslStatus = try c.decodeIfPresent(QSLSendStatus.self, forKey: .defaultCustomEqslStatus) ?? .none
         defaultCustomEqslRcvdStatus = try c.decodeIfPresent(QSLReceiveStatus.self, forKey: .defaultCustomEqslRcvdStatus) ?? .none
+        lookupSettings = try c.decodeIfPresent(CallsignLookupSettings.self, forKey: .lookupSettings) ?? CallsignLookupSettings()
     }
 }
 

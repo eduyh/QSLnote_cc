@@ -1,11 +1,11 @@
 import Foundation
 
 public enum AnalyticsPeriod: String, CaseIterable, Identifiable, Sendable {
-    case all
     case thisWeek
     case thisMonth
     case thisYear
     case last30Days
+    case all
 
     public var id: String { rawValue }
 
@@ -117,6 +117,19 @@ public struct BandModeMatrix: Equatable, Sendable {
     }
 }
 
+public struct GridLocatorStatRow: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let grid: String
+    public let qsoCount: Int
+    public let confirmedCount: Int
+    public let uniqueCallsigns: Int
+    public let bands: [String]
+    public let sampleQTH: String
+    public let lastQSO: Date
+
+    public var isConfirmed: Bool { confirmedCount > 0 }
+}
+
 public struct PeriodOverviewStats: Equatable, Sendable {
     public let thisWeekQSOs: Int
     public let thisWeekUniqueCalls: Int
@@ -133,6 +146,9 @@ public struct PeriodOverviewStats: Equatable, Sendable {
     public let prefectureCounts: [CategoryCountItem]
     public let prefixCounts: [CategoryCountItem]
     public let bandModeMatrix: BandModeMatrix
+    public let grid4Counts: [CategoryCountItem]
+    public let grid4UniqueCount: Int
+    public let grid6UniqueCount: Int
 }
 
 public struct ActivationSessionRow: Identifiable, Equatable, Sendable {
@@ -244,6 +260,8 @@ public struct DomesticAwardStats: Equatable, Sendable {
     public let grid4ConfirmedCount: Int
     public let grid6WorkedCount: Int
     public let grid6ConfirmedCount: Int
+    public let grid4Rows: [GridLocatorStatRow]
+    public let grid6Rows: [GridLocatorStatRow]
 }
 
 public struct DXAwardStats: Equatable, Sendable {
@@ -515,6 +533,8 @@ public enum LogbookAnalytics {
         var areaCountsMap: [String: (count: Int, cfm: Int)] = [:]
         var prefCountsMap: [String: (count: Int, cfm: Int)] = [:]
         var prefixCountsMap: [String: (count: Int, cfm: Int)] = [:]
+        var grid4CountsMap: [String: (count: Int, cfm: Int)] = [:]
+        var grid6Set: Set<String> = []
 
         for q in scoped {
             let isCFM = filter.cfmCriteria.isConfirmed(q)
@@ -537,6 +557,17 @@ public enum LogbookAnalytics {
                 pr.count += 1
                 if isCFM { pr.cfm += 1 }
                 prefixCountsMap[prefix] = pr
+            }
+
+            let gridParts = normalizedGridParts(from: q.gridSquare)
+            if let g4 = gridParts.grid4 {
+                var g = grid4CountsMap[g4] ?? (0, 0)
+                g.count += 1
+                if isCFM { g.cfm += 1 }
+                grid4CountsMap[g4] = g
+            }
+            if let g6 = gridParts.grid6 {
+                grid6Set.insert(g6)
             }
         }
 
@@ -561,6 +592,13 @@ public enum LogbookAnalytics {
         }
 
         let prefixCounts = prefixCountsMap.map {
+            CategoryCountItem(id: $0.key, label: $0.key, count: $0.value.count, confirmedCount: $0.value.cfm)
+        }.sorted {
+            if $0.count != $1.count { return $0.count > $1.count }
+            return $0.label < $1.label
+        }
+
+        let grid4Counts = grid4CountsMap.map {
             CategoryCountItem(id: $0.key, label: $0.key, count: $0.value.count, confirmedCount: $0.value.cfm)
         }.sorted {
             if $0.count != $1.count { return $0.count > $1.count }
@@ -621,7 +659,10 @@ public enum LogbookAnalytics {
             areaCounts: areaCounts,
             prefectureCounts: prefectureCounts,
             prefixCounts: prefixCounts,
-            bandModeMatrix: matrix
+            bandModeMatrix: matrix,
+            grid4Counts: grid4Counts,
+            grid4UniqueCount: grid4CountsMap.count,
+            grid6UniqueCount: grid6Set.count
         )
     }
 
@@ -914,12 +955,21 @@ public enum LogbookAnalytics {
     }
 
     private static func computeDomestic(scoped: [QSORecord], cfm: QSLConfirmationCriteria) -> DomesticAwardStats {
+        struct GridAccum {
+            var qso: Int = 0
+            var cfm: Int = 0
+            var calls: Set<String> = []
+            var bands: Set<String> = []
+            var sampleQTH: String = ""
+            var lastQSO: Date
+        }
+
         var ajdCounts: [Int: (qso: Int, cfm: Int)] = [:]
         var wajaCounts: [String: (qso: Int, cfm: Int)] = [:]
         var jccCounts: [String: (qso: Int, cfm: Int)] = [:]
         var jcgCounts: [String: (qso: Int, cfm: Int)] = [:]
-        var gl4: [String: Bool] = [:] // true if confirmed
-        var gl6: [String: Bool] = [:]
+        var gl4Map: [String: GridAccum] = [:]
+        var gl6Map: [String: GridAccum] = [:]
 
         for q in scoped {
             let isCFM = cfm.isConfirmed(q)
@@ -957,14 +1007,34 @@ public enum LogbookAnalytics {
                 }
             }
 
-            let gl = q.gridSquare.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if gl.count >= 4 {
-                let k4 = String(gl.prefix(4))
-                gl4[k4] = (gl4[k4] ?? false) || isCFM
+            let gridParts = normalizedGridParts(from: q.gridSquare)
+            let baseCall = RadioHelpers.baseCallsign(q.callsign).uppercased()
+            let band = q.band.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedQTH = q.qth.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if let k4 = gridParts.grid4 {
+                var acc = gl4Map[k4] ?? GridAccum(lastQSO: q.qsoDateTime)
+                acc.qso += 1
+                if isCFM { acc.cfm += 1 }
+                if !baseCall.isEmpty { acc.calls.insert(baseCall) }
+                if !band.isEmpty { acc.bands.insert(band) }
+                if !trimmedQTH.isEmpty && (acc.sampleQTH.isEmpty || q.qsoDateTime >= acc.lastQSO) {
+                    acc.sampleQTH = trimmedQTH
+                }
+                if q.qsoDateTime > acc.lastQSO { acc.lastQSO = q.qsoDateTime }
+                gl4Map[k4] = acc
             }
-            if gl.count >= 6 {
-                let k6 = String(gl.prefix(6))
-                gl6[k6] = (gl6[k6] ?? false) || isCFM
+            if let k6 = gridParts.grid6 {
+                var acc = gl6Map[k6] ?? GridAccum(lastQSO: q.qsoDateTime)
+                acc.qso += 1
+                if isCFM { acc.cfm += 1 }
+                if !baseCall.isEmpty { acc.calls.insert(baseCall) }
+                if !band.isEmpty { acc.bands.insert(band) }
+                if !trimmedQTH.isEmpty && (acc.sampleQTH.isEmpty || q.qsoDateTime >= acc.lastQSO) {
+                    acc.sampleQTH = trimmedQTH
+                }
+                if q.qsoDateTime > acc.lastQSO { acc.lastQSO = q.qsoDateTime }
+                gl6Map[k6] = acc
             }
         }
 
@@ -1016,6 +1086,38 @@ public enum LogbookAnalytics {
             )
         }
 
+        let grid4Rows = gl4Map.map { key, acc in
+            GridLocatorStatRow(
+                id: "gl4-\(key)",
+                grid: key,
+                qsoCount: acc.qso,
+                confirmedCount: acc.cfm,
+                uniqueCallsigns: acc.calls.count,
+                bands: Array(acc.bands).sorted { bandRank($0) < bandRank($1) },
+                sampleQTH: acc.sampleQTH,
+                lastQSO: acc.lastQSO
+            )
+        }.sorted {
+            if $0.qsoCount != $1.qsoCount { return $0.qsoCount > $1.qsoCount }
+            return $0.grid < $1.grid
+        }
+
+        let grid6Rows = gl6Map.map { key, acc in
+            GridLocatorStatRow(
+                id: "gl6-\(key)",
+                grid: key,
+                qsoCount: acc.qso,
+                confirmedCount: acc.cfm,
+                uniqueCallsigns: acc.calls.count,
+                bands: Array(acc.bands).sorted { bandRank($0) < bandRank($1) },
+                sampleQTH: acc.sampleQTH,
+                lastQSO: acc.lastQSO
+            )
+        }.sorted {
+            if $0.qsoCount != $1.qsoCount { return $0.qsoCount > $1.qsoCount }
+            return $0.grid < $1.grid
+        }
+
         return DomesticAwardStats(
             ajdAreas: ajdAreas,
             ajdWorkedCount: ajdAreas.filter(\.isWorked).count,
@@ -1029,10 +1131,12 @@ public enum LogbookAnalytics {
             jcgRows: jcgRows,
             jcgWorkedCount: jcgRows.count,
             jcgConfirmedCount: jcgRows.filter(\.isConfirmed).count,
-            grid4WorkedCount: gl4.count,
-            grid4ConfirmedCount: gl4.values.filter { $0 }.count,
-            grid6WorkedCount: gl6.count,
-            grid6ConfirmedCount: gl6.values.filter { $0 }.count
+            grid4WorkedCount: grid4Rows.count,
+            grid4ConfirmedCount: grid4Rows.filter(\.isConfirmed).count,
+            grid6WorkedCount: grid6Rows.count,
+            grid6ConfirmedCount: grid6Rows.filter(\.isConfirmed).count,
+            grid4Rows: grid4Rows,
+            grid6Rows: grid6Rows
         )
     }
 
@@ -1206,6 +1310,25 @@ public enum LogbookAnalytics {
             if $0.lastQSO != $1.lastQSO { return $0.lastQSO > $1.lastQSO }
             return $0.contestId < $1.contestId
         }
+    }
+
+    private static func normalizedGridParts(from raw: String) -> (grid4: String?, grid6: String?) {
+        let chars = Array(raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+        guard chars.count >= 4 else { return (nil, nil) }
+        guard ("A"..."R").contains(chars[0]),
+              ("A"..."R").contains(chars[1]),
+              ("0"..."9").contains(chars[2]),
+              ("0"..."9").contains(chars[3]) else {
+            return (nil, nil)
+        }
+        let g4 = String(chars[0..<4])
+        var g6: String? = nil
+        if chars.count >= 6,
+           ("A"..."X").contains(chars[4]),
+           ("A"..."X").contains(chars[5]) {
+            g6 = String(chars[0..<6])
+        }
+        return (g4, g6)
     }
 
     private static func bandRank(_ band: String) -> Int {

@@ -159,6 +159,12 @@ public struct QSOEntryView: View {
     @ViewState private var activePhoneticSheet: PhoneticCheatSheetMode? = nil
     @ViewState private var cwService = CWDecoderAudioService()
 
+    // Callsign lookup state
+    @ViewState private var isLookingUpCallsign: Bool = false
+    @ViewState private var callsignLookupTask: Task<Void, Never>? = nil
+    @ViewState private var lastLookupSummary: String? = nil
+    @ViewState private var lastLookupCallsign: String = ""
+
     public init(store: LogbookStore) {
         self.store = store
     }
@@ -267,7 +273,22 @@ public struct QSOEntryView: View {
                 focusedField = .callsign
             }
         }
-        .onChange(of: callsign) { _, _ in syncEntryGeoContext() }
+        .onChange(of: callsign) { oldVal, newVal in
+            syncEntryGeoContext()
+            handleCallsignChangedForOfflineHelpers(oldVal: oldVal, newVal: newVal)
+        }
+        .onChange(of: focusedField) { oldField, newField in
+            if oldField == .callsign && newField != .callsign {
+                let settings = store.stationProfile.lookupSettings
+                let trimmed = callsign.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if settings.autoLookupOnCallsignCommit,
+                   settings.hasAnyOnlineProviderEnabled,
+                   trimmed.count >= 3,
+                   trimmed != lastLookupCallsign {
+                    performCallsignLookup()
+                }
+            }
+        }
         .onChange(of: myGridSquare) { _, _ in syncEntryGeoContext() }
         .onChange(of: gridSquare) { _, _ in syncEntryGeoContext() }
         .onChange(of: qth) { _, _ in syncEntryGeoContext() }
@@ -675,6 +696,8 @@ public struct QSOEntryView: View {
                             }
                     }
 
+                    callsignLookupActionsSlot
+
                     callsignHistorySlot
                         .frame(width: 102, alignment: .leading)
 
@@ -992,6 +1015,7 @@ public struct QSOEntryView: View {
                         Spacer()
                     }
                 }
+                callsignLookupBadgeStrip
             }
             .padding(6)
         } label: {
@@ -1816,6 +1840,11 @@ public struct QSOEntryView: View {
         remarks = ""
         qslVia = ""
         qslMessage = store.stationProfile.defaultQslMessage
+        callsignLookupTask?.cancel()
+        callsignLookupTask = nil
+        isLookingUpCallsign = false
+        lastLookupSummary = nil
+        lastLookupCallsign = ""
 
         let defRST = RadioHelpers.defaultRST(forMode: mode)
         rstSent = defRST
@@ -2013,6 +2042,202 @@ public struct QSOEntryView: View {
             case .cw: return "右サイドにマイク入力CW（モールス）デコーダを表示/非表示"
             }
         }())
+    }
+
+    // MARK: - Callsign Lookup & Offline DXCC / Membership Badges
+
+    @ViewBuilder
+    private var callsignLookupActionsSlot: some View {
+        let settings = store.stationProfile.lookupSettings
+        let trimmed = callsign.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canQuery = trimmed.count >= 3 && settings.hasAnyOnlineProviderEnabled
+        VStack(alignment: .leading, spacing: 2) {
+            Text("照会")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 3) {
+                Button {
+                    performCallsignLookup()
+                } label: {
+                    if isLookingUpCallsign {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                    }
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+                .disabled(!canQuery || isLookingUpCallsign)
+                .focusable(false)
+                .help(settings.hasAnyOnlineProviderEnabled ? "有効な照会先 (QRZ / HamQTH / 総務省API) から相手情報を補完" : "自局設定でオンライン照会を有効にしてください")
+
+                if settings.showQRZWebButton {
+                    Button("QRZ") {
+                        if let url = CallsignLookupExternalLinks.qrzWebURL(for: callsign) {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+                    .disabled(trimmed.count < 3)
+                    .focusable(false)
+                    .help("QRZ.com のコールサインページをブラウザで開く（無料アカウントで閲覧可）")
+                }
+            }
+            .frame(height: 28)
+        }
+    }
+
+    @ViewBuilder
+    private var callsignLookupBadgeStrip: some View {
+        let settings = store.stationProfile.lookupSettings
+        let trimmed = callsign.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let membership = trimmed.count >= 3 ? store.callsignLookupService.membershipStatus(for: trimmed) : (lotwLastUpload: nil, isEQSLAG: false)
+        let showLoTW = settings.enableLoTWUserBadge && membership.lotwLastUpload != nil
+        let showEQSL = settings.enableEQSLMemberBadge && membership.isEQSLAG
+        let showSummary = (lastLookupSummary != nil && !(lastLookupSummary ?? "").isEmpty)
+
+        if showLoTW || showEQSL || showSummary {
+            HStack(spacing: 6) {
+                if showLoTW, let date = membership.lotwLastUpload {
+                    let ym = String(date.prefix(7))
+                    Text("LoTW (\(ym))")
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.green.opacity(0.16), in: Capsule())
+                        .foregroundStyle(.green)
+                        .help("LoTW 最終アップロード日: \(date)")
+                }
+                if showEQSL {
+                    Text("eQSL AG")
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.blue.opacity(0.16), in: Capsule())
+                        .foregroundStyle(.blue)
+                        .help("eQSL Authenticity Guaranteed 登録局")
+                }
+                if let summary = lastLookupSummary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help(summary)
+                }
+                Spacer()
+            }
+        }
+    }
+
+    private func handleCallsignChangedForOfflineHelpers(oldVal: String, newVal: String) {
+        let trimmed = newVal.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard editingID == nil else { return }
+        if trimmed != lastLookupCallsign {
+            lastLookupSummary = nil
+        }
+        guard trimmed.count >= 3 else { return }
+        let settings = store.stationProfile.lookupSettings
+
+        if settings.enableCTYAutoFill, let cty = store.callsignLookupService.offlineCTYResult(for: trimmed) {
+            if dxcc.isEmpty && !cty.dxcc.isEmpty { dxcc = cty.dxcc }
+            if continent.isEmpty && !cty.continent.isEmpty { continent = cty.continent }
+            if cqZone.isEmpty && !cty.cqZone.isEmpty { cqZone = cty.cqZone }
+            if ituZone.isEmpty && !cty.ituZone.isEmpty { ituZone = cty.ituZone }
+        }
+
+        if settings.autoAdjustQSLStatusFromBadges {
+            let member = store.callsignLookupService.membershipStatus(for: trimmed)
+            if store.callsignLookupService.hasLoTWCache && member.lotwLastUpload == nil && lotwStatus == .queued {
+                lotwStatus = .none
+            }
+            if store.callsignLookupService.hasEQSLCache && !member.isEQSLAG && eqslStatus == .queued {
+                eqslStatus = .none
+            }
+        }
+    }
+
+    private func performCallsignLookup() {
+        let targetCall = callsign.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard targetCall.count >= 3 else { return }
+        let settings = store.stationProfile.lookupSettings
+        callsignLookupTask?.cancel()
+        isLookingUpCallsign = true
+        lastLookupSummary = nil
+        lastLookupCallsign = targetCall
+
+        callsignLookupTask = Task { @MainActor in
+            let result = await store.callsignLookupService.lookup(
+                callsign: targetCall,
+                settings: settings,
+                overrides: store.jccJcgOverrides
+            )
+            guard !Task.isCancelled else { return }
+            isLookingUpCallsign = false
+            let currentCall = callsign.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard currentCall == targetCall else { return }
+
+            if let result, !result.isEmpty {
+                applyCallsignLookupResult(result, forCallsign: targetCall, settings: settings)
+            } else if let err = store.callsignLookupService.lastLookupError {
+                lastLookupSummary = "照会エラー: \(err)"
+            } else {
+                lastLookupSummary = "該当情報が見つかりませんでした。"
+            }
+        }
+    }
+
+    private func applyCallsignLookupResult(
+        _ result: CallsignLookupResult,
+        forCallsign targetCall: String,
+        settings: CallsignLookupSettings
+    ) {
+        if operatorName.isEmpty && !result.name.isEmpty { operatorName = result.name }
+        if dxcc.isEmpty && !result.dxcc.isEmpty { dxcc = result.dxcc }
+        if continent.isEmpty && !result.continent.isEmpty { continent = result.continent }
+        if cqZone.isEmpty && !result.cqZone.isEmpty { cqZone = result.cqZone }
+        if ituZone.isEmpty && !result.ituZone.isEmpty { ituZone = result.ituZone }
+        if iota.isEmpty && !result.iota.isEmpty { iota = result.iota }
+        if state.isEmpty && !result.state.isEmpty { state = result.state }
+        if qslVia.isEmpty && !result.qslVia.isEmpty { qslVia = result.qslVia }
+
+        let onlyMICOrOffline = result.sources.allSatisfy { $0 == "総務省API" || $0 == "cty.dat" || $0 == "内蔵DXCC" }
+        let skipPortableMIC = onlyMICOrOffline
+            && result.sources.contains("総務省API")
+            && CallsignLookupParsers.isPortableCallsign(targetCall)
+            && settings.skipMICForPortableCallsigns
+
+        var appliedLocation = false
+        if !skipPortableMIC {
+            let nextJCC: String? = (jccJcg.isEmpty || partnerLocationState.jccAutoFilled) && !result.jccJcg.isEmpty ? result.jccJcg : nil
+            let nextGL: String? = (gridSquare.isEmpty || partnerLocationState.glAutoFilled) && !result.gridSquare.isEmpty ? result.gridSquare.uppercased() : nil
+            let nextQTH: String? = (qth.isEmpty || partnerLocationState.qthAutoFilled) && !result.qth.isEmpty ? result.qth : nil
+            if nextJCC != nil || nextGL != nil || nextQTH != nil {
+                setPartnerLocationField(jcc: nextJCC, gl: nextGL, qth: nextQTH)
+                appliedLocation = true
+                if let jcc = nextJCC, gridSquare.isEmpty {
+                    let update = partnerLocationState.userEditedJCC(
+                        jcc,
+                        currentGL: gridSquare,
+                        currentQTH: qth,
+                        overrides: store.jccJcgOverrides
+                    )
+                    schedulePartnerLookup(update.lookupRequest)
+                }
+            }
+        }
+
+        let srcLabel = result.sources.joined(separator: " / ")
+        if skipPortableMIC && !result.qth.isEmpty {
+            let ref = [result.qth, result.jccJcg].filter { !$0.isEmpty }.joined(separator: " ")
+            lastLookupSummary = "\(srcLabel)（移動局のため常置場所は参考表示）: \(ref)"
+        } else if appliedLocation || !result.name.isEmpty {
+            lastLookupSummary = "\(srcLabel) から空欄を補完しました。"
+        } else if !result.licenseNote.isEmpty {
+            lastLookupSummary = "\(srcLabel): \(result.licenseNote)"
+        } else {
+            lastLookupSummary = "\(srcLabel) 照会済"
+        }
     }
 
     // MARK: - Bidirectional Location Auto-Fill Helpers

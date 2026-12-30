@@ -107,6 +107,7 @@ public final class LogbookStore {
     public var integrityReport: DatabaseIntegrityReport?
     public let awardCatalogService = AwardCatalogService()
     public let jarlJCCUpdateService = JARLJCCUpdateService()
+    public let callsignLookupService = CallsignLookupService()
 
     public var effectiveBands: [RadioHelpers.BandDefinition] {
         customBands.isEmpty ? RadioHelpers.bands : customBands
@@ -217,6 +218,7 @@ public final class LogbookStore {
             }
         }
         jarlJCCUpdateService.loadCachedDatasetIfNeeded()
+        callsignLookupService.loadLocalCachesIfNeeded()
         reloadAll()
     }
 

@@ -7,7 +7,7 @@ public struct AnalyticsAwardsView: View {
     @Bindable var store: LogbookStore
 
     @ViewState private var selectedTab: Int = 0
-    @ViewState private var period: AnalyticsPeriod = .all
+    @ViewState private var period: AnalyticsPeriod = .thisMonth
     @ViewState private var selectedBand: String = "すべて"
     @ViewState private var selectedMode: String = "すべて"
     @ViewState private var cfmCriteria: QSLConfirmationCriteria = .any
@@ -78,12 +78,13 @@ public struct AnalyticsAwardsView: View {
                 }
                 .frame(width: 120)
 
-                Picker("CFM条件", selection: $cfmCriteria) {
+                Picker("CFM(確認)", selection: $cfmCriteria) {
                     ForEach(QSLConfirmationCriteria.allCases) { c in
                         Text(c.displayName).tag(c)
                     }
                 }
-                .frame(width: 165)
+                .frame(width: 175)
+                .help("CFM (Confirmed) = QSLカードや電子QSL（eQSL / LoTW等）で受領確認が取れた交信数。WKD (Worked) = 交信済みの数。")
 
                 Spacer()
 
@@ -208,7 +209,7 @@ private struct OverviewRankingTab: View {
                         .padding(.vertical, 4)
                 }
 
-                // Rankings row: Top 5 Callsigns / Regions / Prefixes
+                // Rankings 2x2 grid: Top 5 Callsigns / Regions / Prefixes / GL
                 HStack(alignment: .top, spacing: 12) {
                     GroupBox("交信トップ5 (コールサイン)") {
                         if overview.topCallsigns.isEmpty {
@@ -265,7 +266,9 @@ private struct OverviewRankingTab: View {
                         .padding(4)
                     }
                     .frame(maxWidth: .infinity)
+                }
 
+                HStack(alignment: .top, spacing: 12) {
                     GroupBox("プレフィックス別集計 (トップ12)") {
                         if overview.prefixCounts.isEmpty {
                             Text("該当データなし").font(.caption).foregroundStyle(.secondary).padding(8)
@@ -278,6 +281,27 @@ private struct OverviewRankingTab: View {
                             }
                             .padding(4)
                         }
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    GroupBox("GL別集計 (4桁 トップ12)") {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("ユニーク: 4桁 \(overview.grid4UniqueCount) / 6桁 \(overview.grid6UniqueCount)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            if overview.grid4Counts.isEmpty {
+                                Text("GLが記録された交信がありません")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.vertical, 6)
+                            } else {
+                                let maxGL = max(1, overview.grid4Counts.map(\.count).max() ?? 1)
+                                ForEach(overview.grid4Counts.prefix(12)) { item in
+                                    countBarRow(label: item.label, count: item.count, cfm: item.confirmedCount, maxCount: maxGL, color: .purple, monospacedLabel: true)
+                                }
+                            }
+                        }
+                        .padding(4)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -655,6 +679,9 @@ private struct DomesticAwardsTab: View {
     @ViewState private var wajaFilter: Int = 0 // 0=all, 1=worked, 2=unworked, 3=unconfirmed
     @ViewState private var jccSearch: String = ""
     @ViewState private var showJCG: Bool = false
+    @ViewState private var showGrid6: Bool = false
+    @ViewState private var gridFilter: Int = 0 // 0=all, 1=CFM, 2=unconfirmed
+    @ViewState private var gridSearch: String = ""
 
     private var filteredWAJA: [AwardSlotStatus] {
         switch wajaFilter {
@@ -671,6 +698,23 @@ private struct DomesticAwardsTab: View {
         guard !q.isEmpty else { return base }
         return base.filter {
             $0.code.lowercased().contains(q) || $0.areaName.lowercased().contains(q)
+        }
+    }
+
+    private var filteredGrids: [GridLocatorStatRow] {
+        let base = showGrid6 ? stats.grid6Rows : stats.grid4Rows
+        let statusFiltered: [GridLocatorStatRow]
+        switch gridFilter {
+        case 1: statusFiltered = base.filter(\.isConfirmed)
+        case 2: statusFiltered = base.filter { !$0.isConfirmed }
+        default: statusFiltered = base
+        }
+        let q = gridSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return statusFiltered }
+        return statusFiltered.filter {
+            $0.grid.lowercased().contains(q)
+                || $0.sampleQTH.lowercased().contains(q)
+                || $0.bands.joined(separator: " ").lowercased().contains(q)
         }
     }
 
@@ -784,6 +828,85 @@ private struct DomesticAwardsTab: View {
                             .width(70)
 
                             TableColumn("状態") { (row: AwardCodeStatusRow) in
+                                Text(row.isConfirmed ? "CFM (\(row.confirmedCount))" : "WKD")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(row.isConfirmed ? .green : .blue)
+                            }
+                            .width(90)
+                        }
+                        .frame(height: 260)
+                    }
+                    .padding(4)
+                }
+
+                // GL (Grid Locator) Table
+                GroupBox("GL (グリッドロケーター) 交信・確認一覧") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            Picker("桁数", selection: $showGrid6) {
+                                Text("4桁 (\(stats.grid4WorkedCount))").tag(false)
+                                Text("6桁 (\(stats.grid6WorkedCount))").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 190)
+
+                            Picker("確認状態", selection: $gridFilter) {
+                                Text("すべて").tag(0)
+                                Text("CFM").tag(1)
+                                Text("未確認").tag(2)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 170)
+
+                            TextField("GL・QTHで絞り込み...", text: $gridSearch)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(maxWidth: 220)
+
+                            Spacer()
+
+                            Text("VUCC目安 (4桁CFM): \(stats.grid4ConfirmedCount)/100")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Table(filteredGrids) {
+                            TableColumn("GL") { (row: GridLocatorStatRow) in
+                                Text(row.grid)
+                                    .font(.system(.caption, design: .monospaced).bold())
+                                    .textSelection(.enabled)
+                            }
+                            .width(90)
+
+                            TableColumn("QSO数") { (row: GridLocatorStatRow) in
+                                Text("\(row.qsoCount)")
+                                    .font(.system(.caption, design: .monospaced))
+                            }
+                            .width(65)
+
+                            TableColumn("局数") { (row: GridLocatorStatRow) in
+                                Text("\(row.uniqueCallsigns)")
+                                    .font(.system(.caption, design: .monospaced))
+                            }
+                            .width(60)
+
+                            TableColumn("バンド") { (row: GridLocatorStatRow) in
+                                Text(row.bands.joined(separator: " "))
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .width(min: 100, ideal: 140)
+
+                            TableColumn("代表QTH") { (row: GridLocatorStatRow) in
+                                Text(row.sampleQTH.isEmpty ? "—" : row.sampleQTH)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                            }
+                            .width(min: 150, ideal: 220)
+
+                            TableColumn("状態") { (row: GridLocatorStatRow) in
                                 Text(row.isConfirmed ? "CFM (\(row.confirmedCount))" : "WKD")
                                     .font(.caption2.bold())
                                     .foregroundStyle(row.isConfirmed ? .green : .blue)

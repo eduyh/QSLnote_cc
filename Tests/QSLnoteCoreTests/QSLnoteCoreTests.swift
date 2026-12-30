@@ -1685,6 +1685,18 @@ struct QSLnoteCoreTests {
         #expect(report.domestic.wajaWorkedCount == 2)
         #expect(report.domestic.jccWorkedCount == 2)
         #expect(report.domestic.jccConfirmedCount == 2)
+        #expect(report.overview.grid4UniqueCount == 2)
+        #expect(report.overview.grid6UniqueCount == 2)
+        #expect(report.overview.grid4Counts.first?.label == "PM75")
+        #expect(report.overview.grid4Counts.first?.count == 9)
+        #expect(report.domestic.grid4Rows.count == 2)
+        #expect(report.domestic.grid6Rows.count == 2)
+        let pm95 = report.domestic.grid4Rows.first(where: { $0.grid == "PM95" })
+        #expect(pm95?.qsoCount == 1)
+        #expect(pm95?.confirmedCount == 1)
+        #expect(pm95?.uniqueCallsigns == 1)
+        #expect(pm95?.sampleQTH == "東京都渋谷区")
+        #expect(pm95?.bands == ["70cm"])
         #expect(report.dx.wacWorkedCount == 3)
         #expect(report.dx.iotaWorkedCount == 1)
         #expect(report.dx.satelliteQSOs == 1)
@@ -1700,5 +1712,155 @@ struct QSLnoteCoreTests {
         let csv = LogbookAnalytics.exportContestCSV(qsos: Array(qsos.prefix(3)), timezone: .jst)
         #expect(csv.contains("ContestID"))
         #expect(csv.contains("TEST-2026"))
+    }
+
+    @Test("StationProfile backward-compatibly decodes missing lookupSettings and round-trips custom settings")
+    func callsignLookupSettingsCompatibilityTest() throws {
+        let legacyJSON = #"{"myCallsign":"JA1*LD"}"#.data(using: .utf8)!
+        let decodedLegacy = try JSONDecoder().decode(StationProfile.self, from: legacyJSON)
+        #expect(decodedLegacy.lookupSettings.enableQRZLookup == false)
+        #expect(decodedLegacy.lookupSettings.enableHamQTHLookup == false)
+        #expect(decodedLegacy.lookupSettings.enableMICJapanLookup == true)
+        #expect(decodedLegacy.lookupSettings.showQRZWebButton == true)
+        #expect(decodedLegacy.lookupSettings.lookupPriority == [.qrz, .hamQTH, .micJapan])
+
+        var custom = StationProfile()
+        custom.lookupSettings.enableQRZLookup = true
+        custom.lookupSettings.qrzUsername = "JA1TEST"
+        custom.lookupSettings.autoLookupOnCallsignCommit = true
+        custom.lookupSettings.lookupPriority = [.hamQTH, .qrz, .micJapan]
+        let encoded = try JSONEncoder().encode(custom)
+        let decodedCustom = try JSONDecoder().decode(StationProfile.self, from: encoded)
+        #expect(decodedCustom.lookupSettings == custom.lookupSettings)
+    }
+
+    @Test("CallsignLookupParsers handles QRZ XML, HamQTH XML, session invalidation, and entity unescaping")
+    func qrzAndHamQTHParsersTest() {
+        let qrzSessionXML = "<QRZDatabase><Session><Key>abc123key</Key></Session></QRZDatabase>"
+        #expect(CallsignLookupParsers.parseQRZSessionResponse(qrzSessionXML).key == "abc123key")
+
+        let qrzCallXML = """
+        <QRZDatabase>
+          <Callsign>
+            <call>W6*BC</call>
+            <fname>John &amp; Co.</fname>
+            <name>Doe</name>
+            <addr2>Los Angeles</addr2>
+            <state>CA</state>
+            <country>United States</country>
+            <grid>DM04</grid>
+            <dxcc>291</dxcc>
+            <cqzone>3</cqzone>
+            <ituzone>6</ituzone>
+            <qslmgr>W6TEST</qslmgr>
+            <lotw>1</lotw>
+            <eqsl>0</eqsl>
+          </Callsign>
+          <Session><Key>abc123key</Key></Session>
+        </QRZDatabase>
+        """
+        let qrzParsed = CallsignLookupParsers.parseQRZCallsignXML(qrzCallXML)
+        #expect(qrzParsed.sessionInvalid == false)
+        let qr = qrzParsed.result!
+        #expect(qr.name == "John & Co. Doe")
+        #expect(qr.qth == "Los Angeles, CA, United States")
+        #expect(qr.gridSquare == "DM04")
+        #expect(qr.dxcc == "291")
+        #expect(qr.state == "CA")
+        #expect(qr.qslVia == "W6TEST")
+        #expect(qr.usesLoTW == true)
+        #expect(qr.usesEQSL == false)
+
+        let expiredXML = "<QRZDatabase><Session><Error>Session Timeout</Error></Session></QRZDatabase>"
+        #expect(CallsignLookupParsers.parseQRZCallsignXML(expiredXML).sessionInvalid == true)
+
+        let hqSessionXML = "<HamQTH><session><session_id>sid999</session_id></session></HamQTH>"
+        #expect(CallsignLookupParsers.parseHamQTHSessionResponse(hqSessionXML).sessionID == "sid999")
+
+        let hqCallXML = """
+        <HamQTH>
+          <search>
+            <callsign>DL1TEST</callsign>
+            <nick>Hans</nick>
+            <qth>Munich</qth>
+            <country>Germany</country>
+            <grid>JN58td</grid>
+            <adif>230</adif>
+            <continent>EU</continent>
+            <cq>14</cq>
+            <itu>28</itu>
+            <lotw>Y</lotw>
+            <eqsl>Y</eqsl>
+          </search>
+        </HamQTH>
+        """
+        let hqRes = CallsignLookupParsers.parseHamQTHCallsignXML(hqCallXML).result!
+        #expect(hqRes.name == "Hans")
+        #expect(hqRes.dxcc == "230")
+        #expect(hqRes.continent == "EU")
+        #expect(hqRes.gridSquare == "JN58TD")
+        #expect(hqRes.usesLoTW == true)
+        #expect(hqRes.usesEQSL == true)
+
+        let merged = CallsignLookupResult(sources: ["QRZ.com"], name: "Primary").merged(with: hqRes)
+        #expect(merged.sources == ["QRZ.com", "HamQTH"])
+        #expect(merged.name == "Primary")
+        #expect(merged.dxcc == "230")
+    }
+
+    @Test("CallsignLookupParsers parses MIC Japan JSON (including radioEuipmentLocation typo) and resolves JCC")
+    func micJapanParserTest() {
+        let json = """
+        {
+          "musenInformation": { "totalCount": "1" },
+          "musen": [
+            {
+              "listInfo": { "name": "テスト社団局", "tdfkCd": "東京都渋谷区", "licenseDate": "2025-04-01" },
+              "detailInfo": { "radioEuipmentLocation": "東京都渋谷区1-2-3" }
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let res = CallsignLookupParsers.parseMICJapanJSON(json, requestedCallsign: "JA1*YZ")!
+        #expect(res.qth == "東京都渋谷区")
+        #expect(res.jccJcg == "JCC 100113")
+        #expect(res.dxcc == "339")
+        #expect(res.continent == "AS")
+        #expect(res.name == "テスト社団局")
+        #expect(CallsignLookupParsers.isPortableCallsign("JA1*YZ/1") == true)
+        #expect(CallsignLookupParsers.isPortableCallsign("JA1*YZ") == false)
+    }
+
+    @Test("CallsignLookupParsers parses LoTW CSV, eQSL AG list, and cty.dat with exact & prefix overrides")
+    func lotwEqslAndCTYParsersTest() {
+        let lotwCSV = "CALLSIGN,LAST_UPLOAD\r\nJA1*YZ,2026-12-20 12:00:00\r\nW6*BC,2026-11-01 05:30:00\r\n"
+        let lotw = CallsignLookupParsers.parseLoTWUserActivityCSV(lotwCSV)
+        #expect(lotw["JA1*YZ"] == "2026-12-20")
+        #expect(lotw["W6*BC"] == "2026-11-01")
+
+        let eqslText = "JA1TEST\r\n# comment\r\nDL1TEST,2026-12-01\r\nBAD LINE WITH SPACES\r\n"
+        let eqsl = CallsignLookupParsers.parseEQSLAGMemberList(eqslText)
+        #expect(eqsl.contains("JA1TEST"))
+        #expect(eqsl.contains("DL1TEST"))
+        #expect(eqsl.count == 2)
+
+        let ctySample = """
+        Japan:                    25:  45:  AS:   35.69:  -139.69:    -9.0:  JA:
+            JA,JH,=JD1TEST(27)[45]{AS};
+        United States:            05:  08:  NA:   37.53:    77.45:     5.0:  K:
+            K,W(3)[6];
+        """
+        let db = CallsignLookupParsers.parseCTYDat(ctySample)
+        #expect(db.entityCount == 2)
+        let ja = CallsignLookupParsers.lookupCTY(callsign: "JA1TEST/1", database: db)!
+        #expect(ja.dxcc == "339")
+        #expect(ja.cqZone == "25")
+        let exact = CallsignLookupParsers.lookupCTY(callsign: "JD1TEST", database: db)!
+        #expect(exact.cqZone == "27")
+        let w6 = CallsignLookupParsers.lookupCTY(callsign: "W6TEST", database: db)!
+        #expect(w6.dxcc == "291")
+        #expect(w6.cqZone == "3")
+        #expect(w6.ituZone == "6")
+        #expect(CallsignLookupParsers.lookupCTY(callsign: "VK2TEST", database: .builtInFallback)?.dxcc == "150")
     }
 }
