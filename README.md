@@ -72,8 +72,8 @@ macOS向けネイティブ アマチュア無線ログ＆QSLカード作成・�
 
 ```bash
 # リポジトリ取得
-git clone https://github.com/eduyh/QSLnote.git
-cd QSLnote
+git clone https://github.com/eduyh/QSLnote_cc.git
+cd QSLnote_cc
 
 # ユニットテスト実行
 swift test
