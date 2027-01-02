@@ -1,5 +1,6 @@
 import SwiftUI
 import QSLnoteCore
+import QSLnoteShared
 
 private enum LogbookColumn: String, CaseIterable, Identifiable {
     // Default visible (15)

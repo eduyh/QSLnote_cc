@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import MapKit
 import QSLnoteCore
+import QSLnoteShared
 
 public struct SidebarGeoPathView: View {
     @Bindable var store: LogbookStore

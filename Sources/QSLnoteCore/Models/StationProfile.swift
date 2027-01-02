@@ -112,6 +112,28 @@ public struct CallsignLookupSettings: Codable, Equatable, Sendable {
     }
 }
 
+public struct WSJTXIntegrationSettings: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var udpPort: Int
+    public var bindAllInterfaces: Bool
+    public var autoFillFromProfile: Bool
+    public var applyDefaultQSLFlags: Bool
+
+    public init(
+        enabled: Bool = false,
+        udpPort: Int = 2237,
+        bindAllInterfaces: Bool = false,
+        autoFillFromProfile: Bool = true,
+        applyDefaultQSLFlags: Bool = true
+    ) {
+        self.enabled = enabled
+        self.udpPort = udpPort
+        self.bindAllInterfaces = bindAllInterfaces
+        self.autoFillFromProfile = autoFillFromProfile
+        self.applyDefaultQSLFlags = applyDefaultQSLFlags
+    }
+}
+
 public struct StationProfile: Codable, Equatable, Sendable {
     public var myCallsign: String
     public var operatorName: String
@@ -140,6 +162,7 @@ public struct StationProfile: Codable, Equatable, Sendable {
     public var defaultCustomEqslStatus: QSLSendStatus
     public var defaultCustomEqslRcvdStatus: QSLReceiveStatus
     public var lookupSettings: CallsignLookupSettings
+    public var wsjtxSettings: WSJTXIntegrationSettings
 
     public init(
         myCallsign: String = "",
@@ -168,7 +191,8 @@ public struct StationProfile: Codable, Equatable, Sendable {
         defaultLotwRcvdStatus: QSLReceiveStatus = .pending,
         defaultCustomEqslStatus: QSLSendStatus = .none,
         defaultCustomEqslRcvdStatus: QSLReceiveStatus = .none,
-        lookupSettings: CallsignLookupSettings = CallsignLookupSettings()
+        lookupSettings: CallsignLookupSettings = CallsignLookupSettings(),
+        wsjtxSettings: WSJTXIntegrationSettings = WSJTXIntegrationSettings()
     ) {
         self.myCallsign = myCallsign
         self.operatorName = operatorName
@@ -197,6 +221,7 @@ public struct StationProfile: Codable, Equatable, Sendable {
         self.defaultCustomEqslStatus = defaultCustomEqslStatus
         self.defaultCustomEqslRcvdStatus = defaultCustomEqslRcvdStatus
         self.lookupSettings = lookupSettings
+        self.wsjtxSettings = wsjtxSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -228,6 +253,7 @@ public struct StationProfile: Codable, Equatable, Sendable {
         defaultCustomEqslStatus = try c.decodeIfPresent(QSLSendStatus.self, forKey: .defaultCustomEqslStatus) ?? .none
         defaultCustomEqslRcvdStatus = try c.decodeIfPresent(QSLReceiveStatus.self, forKey: .defaultCustomEqslRcvdStatus) ?? .none
         lookupSettings = try c.decodeIfPresent(CallsignLookupSettings.self, forKey: .lookupSettings) ?? CallsignLookupSettings()
+        wsjtxSettings = try c.decodeIfPresent(WSJTXIntegrationSettings.self, forKey: .wsjtxSettings) ?? WSJTXIntegrationSettings()
     }
 }
 

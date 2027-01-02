@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import QSLnoteCore
+import QSLnoteShared
 
 public struct QSOEntryView: View {
     public enum EntryField: Hashable, CaseIterable {
@@ -287,6 +288,13 @@ public struct QSOEntryView: View {
                     partnerCallsign: callsign,
                     myCallsign: myCallsign,
                     cwService: cwService,
+                    band: band,
+                    modeName: mode,
+                    rstSent: rstSent,
+                    powerWattsText: txPowerText,
+                    myQth: myQth,
+                    myJccJcg: myJccJcg,
+                    jarlUpdateService: store.jarlJCCUpdateService,
                     onSelectMode: { activePhoneticSheet = $0 },
                     onClose: {
                         cwService.stop()
@@ -296,12 +304,16 @@ public struct QSOEntryView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(text, forType: .string)
                         store.showStatus("\(label) をクリップボードにコピーしました。")
+                    },
+                    onApplySTX: { stx in
+                        stxString = stx
+                        store.showStatus("送信No (STX) に \(stx) を反映しました。")
                     }
                 )
                 .frame(
-                    minWidth: ((sheetMode == .cw ? 310 : (sheetMode == .japanese ? 300 : 240)) * scale).rounded(),
-                    idealWidth: ((sheetMode == .cw ? 360 : (sheetMode == .japanese ? 345 : 265)) * scale).rounded(),
-                    maxWidth: (460 * scale).rounded(),
+                    minWidth: ((sheetMode == .contest ? 320 : (sheetMode == .cw ? 310 : (sheetMode == .japanese ? 300 : 240))) * scale).rounded(),
+                    idealWidth: ((sheetMode == .contest ? 380 : (sheetMode == .cw ? 360 : (sheetMode == .japanese ? 345 : 265))) * scale).rounded(),
+                    maxWidth: (480 * scale).rounded(),
                     maxHeight: .infinity
                 )
                 .clipped()
@@ -761,6 +773,7 @@ public struct QSOEntryView: View {
                         phoneticToggleButton(.english)
                         phoneticToggleButton(.japanese)
                         phoneticToggleButton(.cw)
+                        phoneticToggleButton(.contest)
                     }
                     .fixedSize()
                 }
@@ -2144,6 +2157,7 @@ public struct QSOEntryView: View {
             case .english: return "右サイドに欧文フォネティックのカンペを表示/非表示"
             case .japanese: return "右サイドに和文通話表のカンペを表示/非表示"
             case .cw: return "右サイドにマイク入力CW（モールス）デコーダを表示/非表示"
+            case .contest: return "右サイドにJARLコンテストナンバー作成カンペ（別表・電力区分）を表示/非表示"
             }
         }())
     }

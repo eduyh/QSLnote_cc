@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import QSLnoteCore
+import QSLnoteShared
 
 public struct MainView: View {
     @Bindable var store: LogbookStore
@@ -50,6 +51,25 @@ public struct MainView: View {
                         Text("\(store.qsos.count) QSO / \(store.uniqueCallsignCount) 局")
                             .appFont(.caption2)
                             .foregroundStyle(.secondary)
+                        if store.wsjtxService.isListening {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 6, height: 6)
+                                if let st = store.wsjtxService.latestStatus, st.dialFrequencyHz > 0 {
+                                    Text(String(format: "WSJT-X %.3f %@", st.frequencyMHz, st.mode))
+                                        .appFont(.caption2, design: .monospaced)
+                                        .foregroundStyle(.green)
+                                        .lineLimit(1)
+                                } else {
+                                    Text("WSJT-X :\(store.wsjtxService.listeningPort)")
+                                        .appFont(.caption2, design: .monospaced)
+                                        .foregroundStyle(.green)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .padding(.top, 1)
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)

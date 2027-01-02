@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import QSLnoteCore
+import QSLnoteShared
 
 public struct StationSettingsView: View {
     @Bindable var store: LogbookStore
@@ -19,6 +20,7 @@ public struct StationSettingsView: View {
     @ViewState private var hamQTHTestMessage: String?
     @ViewState private var isTestingQRZ: Bool = false
     @ViewState private var isTestingHamQTH: Bool = false
+    @ViewState private var wsjtxPortText: String = "2237"
 
     public init(store: LogbookStore) {
         self.store = store
@@ -416,6 +418,59 @@ public struct StationSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("WSJT-X / JTDX リアルタイム連携 (UDP)") {
+                Toggle("UDPログ自動受信を有効にする", isOn: $draft.wsjtxSettings.enabled)
+
+                HStack(spacing: 12) {
+                    Text("受信ポート (UDP)")
+                    TextField("2237", text: $wsjtxPortText)
+                        .appFont(.body, design: .monospaced)
+                        .frame(width: 90)
+                }
+
+                Toggle("LAN内の他PCからの受信も許可 (0.0.0.0)", isOn: $draft.wsjtxSettings.bindAllInterfaces)
+                Toggle("空欄の自局情報（QTH / JCC / リグ等）を自局設定から補完", isOn: $draft.wsjtxSettings.autoFillFromProfile)
+                Toggle("受信QSOにデフォルトのQSL予定フラグを適用", isOn: $draft.wsjtxSettings.applyDefaultQSLFlags)
+
+                LabeledContent("状態") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(store.wsjtxService.isListening ? Color.green : Color.secondary.opacity(0.4))
+                                .frame(width: 8, height: 8)
+                            Text(store.wsjtxService.isListening
+                                 ? "UDP \(store.wsjtxService.listeningPort) 受信待機中"
+                                 : "停止中")
+                                .appFont(.caption, weight: .bold)
+                        }
+                        if let client = store.wsjtxService.lastClientName {
+                            Text("接続元: \(client)")
+                                .appFont(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let st = store.wsjtxService.latestStatus, st.dialFrequencyHz > 0 {
+                            Text(String(format: "受信中: %.3f MHz / %@", st.frequencyMHz, st.mode))
+                                .appFont(.caption2, design: .monospaced)
+                                .foregroundStyle(.blue)
+                        }
+                        if store.wsjtxService.receivedQSOCount > 0 {
+                            Text("自動記録: \(store.wsjtxService.receivedQSOCount) 件（最新: \(store.wsjtxService.lastLoggedSummary ?? "")）")
+                                .appFont(.caption2)
+                                .foregroundStyle(.green)
+                        }
+                        if let err = store.wsjtxService.lastError {
+                            Text(err)
+                                .appFont(.caption2)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+
+                Text("WSJT-X の「設定 ＞ レポート ＞ UDPサーバ」に 127.0.0.1 / ポート 2237 を設定して保存すると、交信完了と同時に QSLnote へ自動記録されます（Type 5 / Type 12 ADIF 両対応・重複自動統合）。")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 HStack {
                     Text("※ 入力内容はこの画面を離れると自動保存され、新規ログ入力にも即座に反映されます。")
@@ -515,6 +570,7 @@ public struct StationSettingsView: View {
             powerText = draft.defaultPowerWatts.map {
                 $0.rounded() == $0 ? "\(Int($0))" : String(format: "%.1f", $0)
             } ?? ""
+            wsjtxPortText = "\(draft.wsjtxSettings.udpPort)"
             refreshKeychainStatus()
             store.callsignLookupService.loadLocalCachesIfNeeded()
         }
@@ -625,6 +681,13 @@ public struct StationSettingsView: View {
         draft.defaultSotaRef = draft.defaultSotaRef.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         draft.defaultPowerWatts = Double(powerText.trimmingCharacters(in: .whitespaces))
         draft.myJccJcg = RadioHelpers.normalizeJCCJCG(draft.myJccJcg)
+        if let parsedPort = Int(wsjtxPortText.trimmingCharacters(in: .whitespaces)),
+           (1024...65535).contains(parsedPort) {
+            draft.wsjtxSettings.udpPort = parsedPort
+        } else {
+            draft.wsjtxSettings.udpPort = 2237
+            wsjtxPortText = "2237"
+        }
         if draft.defaultBand != store.stationProfile.defaultBand || draft.defaultMode != store.stationProfile.defaultMode {
             draft.lastBand = draft.defaultBand
             draft.lastMode = draft.defaultMode

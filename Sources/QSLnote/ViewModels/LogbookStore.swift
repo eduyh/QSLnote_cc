@@ -3,6 +3,7 @@ import SwiftUI
 import AppKit
 import Observation
 import QSLnoteCore
+import QSLnoteShared
 
 public enum AppSection: String, CaseIterable, Identifiable {
     case qsoEntry
@@ -108,6 +109,7 @@ public final class LogbookStore {
     public let awardCatalogService = AwardCatalogService()
     public let jarlJCCUpdateService = JARLJCCUpdateService()
     public let callsignLookupService = CallsignLookupService()
+    public let wsjtxService = WSJTXUDPListenerService()
 
     public var effectiveBands: [RadioHelpers.BandDefinition] {
         customBands.isEmpty ? RadioHelpers.bands : customBands
@@ -227,6 +229,9 @@ public final class LogbookStore {
         }
         jarlJCCUpdateService.loadCachedDatasetIfNeeded()
         callsignLookupService.loadLocalCachesIfNeeded()
+        wsjtxService.onReceiveDatagram = { [weak self] data in
+            self?.handleWSJTXDatagram(data)
+        }
         if let storedSize = UITextSize(rawValue: UserDefaults.standard.integer(forKey: Self.uiTextSizeDefaultsKey)) {
             self.uiTextSize = storedSize
         }
@@ -278,6 +283,7 @@ public final class LogbookStore {
             if report.hasIssues {
                 errorMessage = "\(report.summaryText)\n「自局設定 ＞ データベース・バックアップ」からSQLiteバックアップを作成し、内容をご確認ください。"
             }
+            syncWSJTXListener()
         } catch {
             errorMessage = "データ読み込みに失敗しました: \(error.localizedDescription)"
         }
@@ -735,12 +741,109 @@ public final class LogbookStore {
         showStatus("標準テンプレート3種を復元しました。")
     }
 
+    // MARK: - WSJT-X / JTDX UDP Integration
+
+    public func syncWSJTXListener() {
+        let settings = stationProfile.wsjtxSettings
+        if settings.enabled {
+            let port = max(1024, min(65535, settings.udpPort))
+            wsjtxService.start(port: port, bindAllInterfaces: settings.bindAllInterfaces)
+        } else {
+            wsjtxService.stop()
+        }
+    }
+
+    private func handleWSJTXDatagram(_ data: Data) {
+        guard let message = WSJTXUDPParser.parse(datagram: data, bands: effectiveBands) else {
+            return
+        }
+        switch message {
+        case .heartbeat(let clientId, let version):
+            let label = version.isEmpty ? clientId : "\(clientId) \(version)"
+            wsjtxService.updateObservedStatus(clientName: label, status: nil)
+
+        case .status(let status):
+            wsjtxService.updateObservedStatus(clientName: status.clientId, status: status)
+
+        case .qsoLogged(let clientId, let record):
+            ingestWSJTXQSOs([record], clientId: clientId)
+
+        case .loggedADIF(let clientId, let records):
+            ingestWSJTXQSOs(records, clientId: clientId)
+
+        case .other:
+            break
+        }
+    }
+
+    private func ingestWSJTXQSOs(_ incoming: [QSORecord], clientId: String) {
+        guard !incoming.isEmpty else { return }
+        let profile = stationProfile
+        let wsjtx = profile.wsjtxSettings
+
+        let prepared: [QSORecord] = incoming.map { raw in
+            var rec = raw
+            if wsjtx.autoFillFromProfile {
+                if rec.myCallsign.isEmpty { rec.myCallsign = profile.myCallsign }
+                if rec.myGridSquare.isEmpty { rec.myGridSquare = profile.myGridSquare }
+                if rec.myQth.isEmpty { rec.myQth = profile.myQth }
+                if rec.myJccJcg.isEmpty { rec.myJccJcg = profile.myJccJcg }
+                if rec.myRig.isEmpty { rec.myRig = profile.defaultRig }
+                if rec.myAntenna.isEmpty { rec.myAntenna = profile.defaultAntenna }
+                if rec.qslMessage.isEmpty { rec.qslMessage = profile.defaultQslMessage }
+            }
+            if wsjtx.applyDefaultQSLFlags
+                && rec.paperQslStatus == .none
+                && rec.eqslStatus == .none
+                && rec.lotwStatus == .none
+                && rec.customEqslStatus == .none {
+                rec.paperQslMethod = profile.defaultPaperQslMethod
+                rec.paperQslStatus = profile.defaultPaperQslStatus
+                rec.paperQslRcvdStatus = profile.defaultPaperQslRcvdStatus
+                rec.eqslStatus = profile.defaultEqslStatus
+                rec.eqslRcvdStatus = profile.defaultEqslRcvdStatus
+                rec.lotwStatus = profile.defaultLotwStatus
+                rec.lotwRcvdStatus = profile.defaultLotwRcvdStatus
+                rec.customEqslStatus = profile.defaultCustomEqslStatus
+                rec.customEqslRcvdStatus = profile.defaultCustomEqslRcvdStatus
+            }
+            if profile.lookupSettings.enableCTYAutoFill,
+               let cty = callsignLookupService.offlineCTYResult(for: rec.callsign) {
+                if rec.country.isEmpty { rec.country = cty.country }
+                if rec.dxcc.isEmpty { rec.dxcc = cty.dxcc }
+                if rec.continent.isEmpty { rec.continent = cty.continent }
+                if rec.cqZone.isEmpty { rec.cqZone = cty.cqZone }
+                if rec.ituZone.isEmpty { rec.ituZone = cty.ituZone }
+            }
+            return rec
+        }
+
+        let plan = QSOImportMerger.analyze(existing: qsos, incoming: prepared)
+        let toSave = QSOImportMerger.apply(plan: plan, policy: .fillBlanks)
+        guard !toSave.isEmpty else { return }
+
+        do {
+            try database.upsertQSOs(toSave)
+            qsos = try database.fetchAllQSOs()
+            rebuildHistoryIndex()
+            if let firstNew = plan.newRecords.first {
+                let src = clientId.isEmpty ? "WSJT-X" : clientId
+                let summary = "\(firstNew.callsign) (\(firstNew.band) \(firstNew.displayMode))"
+                wsjtxService.recordLoggedQSO(summary: summary)
+                showStatus("\(src) から自動記録: \(summary)")
+            }
+        } catch {
+            errorMessage = "WSJT-X ログの自動保存に失敗しました: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: - Station Profile
 
     public func saveStationProfile(_ profile: StationProfile, silent: Bool = false) {
         do {
             try database.saveStationProfile(profile)
             stationProfile = profile
+            syncWSJTXListener()
             if !silent {
                 showStatus("自局設定を保存しました。")
             }

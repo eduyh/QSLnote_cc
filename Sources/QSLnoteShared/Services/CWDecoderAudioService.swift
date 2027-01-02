@@ -47,9 +47,24 @@ public final class CWDecoderAudioService {
 
         let granted = await requestMicrophonePermission()
         guard granted else {
+            #if os(iOS)
+            errorMessage = "マイクの利用が許可されていません。設定 ＞ プライバシーとセキュリティ ＞ マイク で QSLnote を許可してください。"
+            #else
             errorMessage = "マイクの利用が許可されていません。システム設定 ＞ プライバシーとセキュリティ ＞ マイク で QSLnote を許可してください。"
+            #endif
             return
         }
+
+        #if os(iOS)
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true)
+        } catch {
+            errorMessage = "オーディオセッションの初期化に失敗しました: \(error.localizedDescription)"
+            return
+        }
+        #endif
 
         let avEngine = AVAudioEngine()
         let inputNode = avEngine.inputNode
@@ -95,6 +110,9 @@ public final class CWDecoderAudioService {
         avEngine.stop()
         audioEngine = nil
         isRunning = false
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
         let snap = engine.flush()
         apply(snap)
     }

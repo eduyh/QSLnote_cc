@@ -3,7 +3,7 @@ import CoreLocation
 import QSLnoteCore
 
 @MainActor
-final class LocationLookupService {
+public final class LocationLookupService {
     private struct CachedPlacemark: Sendable {
         let prefecture: String?
         let locality: String?
@@ -16,7 +16,9 @@ final class LocationLookupService {
     private var addressToGLCache: [String: String] = [:]
     private var glToPlacemarkCache: [String: CachedPlacemark] = [:]
 
-    func lookupGridSquare(primaryAddress: String, fallbackAddress: String?) async -> String? {
+    public init() {}
+
+    public func lookupGridSquare(primaryAddress: String, fallbackAddress: String?) async -> String? {
         let primary = primaryAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !primary.isEmpty else { return nil }
 
@@ -40,7 +42,7 @@ final class LocationLookupService {
         return nil
     }
 
-    func reverseLookupGridSquare(
+    public func reverseLookupGridSquare(
         _ gridSquare: String,
         bounds: RadioHelpers.GridSquareBounds,
         overrides: [JCCJCGOverride]

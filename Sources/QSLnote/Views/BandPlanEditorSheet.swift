@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import QSLnoteCore
+import QSLnoteShared
 
 public struct BandPlanEditorSheet: View {
     @Environment(\.dismiss) private var dismiss

@@ -3,6 +3,7 @@ import AppKit
 import MapKit
 import CoreLocation
 import QSLnoteCore
+import QSLnoteShared
 
 public struct UtilityToolsView: View {
     @Bindable var store: LogbookStore
@@ -1360,6 +1361,25 @@ public struct UtilityToolsView: View {
 
                 // Morse Code Cheat Sheet
                 morseCheatSheetBox
+
+                // JARL Contest Number Cheat Sheet
+                GroupBox("JARL コンテストナンバー作成カンペ（別表・電力記号・移動送出）") {
+                    JARLContestNumberCheatSheetContent(
+                        myCallsign: store.stationProfile.myCallsign,
+                        band: store.stationProfile.defaultBand,
+                        modeName: store.stationProfile.defaultMode,
+                        rstSent: store.stationProfile.defaultMode.uppercased().contains("CW") ? "599" : "59",
+                        powerWattsText: store.stationProfile.defaultPowerWatts.map { $0.rounded() == $0 ? "\(Int($0))" : String(format: "%.1f", $0) } ?? "10",
+                        myQth: store.stationProfile.myQth,
+                        myJccJcg: store.stationProfile.myJccJcg,
+                        jarlUpdateService: store.jarlJCCUpdateService,
+                        onCopyText: { text, label in
+                            copyToPasteboard(text, label: label)
+                        },
+                        onApplySTX: nil
+                    )
+                    .padding(6)
+                }
             }
             .padding(16)
         }

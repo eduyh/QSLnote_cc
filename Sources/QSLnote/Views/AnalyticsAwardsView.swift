@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import QSLnoteCore
+import QSLnoteShared
 
 public struct AnalyticsAwardsView: View {
     @Bindable var store: LogbookStore
@@ -1048,108 +1049,272 @@ private struct ContestSummaryTab: View {
     @Bindable var store: LogbookStore
     let contests: [ContestSummaryRow]
     @ViewState private var selectedContestID: String?
+    @ViewState private var selectedYear: Int = Calendar(identifier: .gregorian).component(.year, from: Date())
+    @ViewState private var exportLaunchPreset: JARLContestPreset? = nil
+    @ViewState private var exportLaunchContestID: String? = nil
+    @ViewState private var isPresentingJARLExport: Bool = false
+
+    private var availableYears: [Int] {
+        let cal = Calendar(identifier: .gregorian)
+        let currentYear = cal.component(.year, from: Date())
+        let qsoYears = store.qsos.map { cal.component(.year, from: $0.qsoDateTime) }
+        return Array(Set(qsoYears + [currentYear - 1, currentYear, currentYear + 1, selectedYear])).sorted(by: >)
+    }
 
     var body: some View {
-        if contests.isEmpty {
-            VStack(spacing: 12) {
+        let annualStats = JARLContestExporter.annualContestSummaries(qsos: store.qsos, year: selectedYear)
+
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("JARL 主催コンテスト / QSOパーティ (NYP) 集計・提出書類作成")
+                        .appFont(.callout, weight: .bold)
+                    Text("CONTEST_ID 未入力の通常交信でも、各コンテストの例年開催時期から自動抽出して電子ログ・サマリー・紙ログを出力できます。")
+                        .appFont(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
-                Image(systemName: "flag.checkered")
-                    .appFont(size: 40)
-                    .foregroundStyle(.secondary)
-                Text("コンテストログがありません")
-                    .appFont(.headline)
-                Text("交信ログにコンテスト名（CONTEST_ID）が記録されていると、自動で大会別の局数・重複・マルチプライヤーが集計されます。")
-                    .appFont(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Spacer()
+                Picker("対象年", selection: $selectedYear) {
+                    ForEach(availableYears, id: \.self) { yr in
+                        Text(verbatim: "\(yr)年").tag(yr)
+                    }
+                }
+                .frame(width: 112)
+                Button {
+                    exportLaunchPreset = nil
+                    exportLaunchContestID = selectedContestID
+                    isPresentingJARLExport = true
+                } label: {
+                    Label("JARL提出書類を作成...", systemImage: "doc.text.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(24)
-        } else {
-            VStack(spacing: 0) {
-                Table(contests, selection: $selectedContestID) {
-                    TableColumn("コンテスト名") { (row: ContestSummaryRow) in
-                        Text(row.contestId)
-                            .appFont(.callout, weight: .bold, design: .monospaced)
-                    }
-                    .width(min: 140, ideal: 200)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.bar)
 
-                    TableColumn("期間") { (row: ContestSummaryRow) in
-                        Text("\(RadioHelpers.formatDateTime(row.firstQSO, timezone: store.stationProfile.displayTimezone)) 〜 \(RadioHelpers.formatDateTime(row.lastQSO, timezone: store.stationProfile.displayTimezone))")
-                            .appFont(.caption2, monospacedDigit: true)
-                            .foregroundStyle(.secondary)
-                    }
-                    .width(min: 190, ideal: 230)
+            Divider()
 
-                    TableColumn("総QSO") { (row: ContestSummaryRow) in
-                        Text("\(row.totalQSOs)")
-                            .appFont(.callout, weight: .bold, design: .monospaced)
-                    }
-                    .width(66)
-
-                    TableColumn("ユニーク局") { (row: ContestSummaryRow) in
-                        Text("\(row.uniqueCalls)")
-                            .appFont(.callout, design: .monospaced)
-                    }
-                    .width(80)
-
-                    TableColumn("重複") { (row: ContestSummaryRow) in
-                        Text("\(row.duplicateCount)")
-                            .appFont(.callout, weight: .bold, design: .monospaced)
-                            .foregroundStyle(row.duplicateCount > 0 ? .orange : .secondary)
-                    }
-                    .width(56)
-
-                    TableColumn("マルチ (SRX)") { (row: ContestSummaryRow) in
-                        Text("\(row.multiplierCount)")
-                            .appFont(.callout, weight: .bold, design: .monospaced)
-                            .foregroundStyle(.blue)
-                    }
-                    .width(84)
-
-                    TableColumn("バンド内訳") { (row: ContestSummaryRow) in
-                        Text(row.bandCounts.map { "\($0.label):\($0.count)" }.joined(separator: " "))
-                            .appFont(.caption2, monospacedDigit: true)
-                            .lineLimit(1)
-                    }
-                    .width(min: 130, ideal: 200)
-                }
-
-                Divider()
-
-                HStack(spacing: 10) {
-                    if let cid = selectedContestID,
-                       let row = contests.first(where: { $0.id == cid }) {
-                        Text("選択中: \(row.contestId) (\(row.totalQSOs) QSO)")
-                            .appFont(.caption, weight: .bold)
-                        Spacer()
-                        Button("ADIF書出") {
-                            let idSet = Set(row.qsoIDs)
-                            let records = store.qsos.filter { idSet.contains($0.id) }.sorted { $0.qsoDateTime < $1.qsoDateTime }
-                            let safeName = sanitizeFilename(row.contestId)
-                            _ = store.exportADIFWithSavePanel(records: records, profile: .standardFull, defaultFilename: "contest_\(safeName).adi")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Section 1: Annual JARL / IARU contests (timeless seasonal labels + dynamic year stats)
+                    GroupBox("年間 JARL / IARU コンテスト一覧（目安時期・\(String(selectedYear))年自動集計）") {
+                        VStack(spacing: 6) {
+                            ForEach(annualStats) { stat in
+                                annualContestRow(stat)
+                            }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .padding(4)
+                    }
 
-                        Button("CSV書出") {
-                            exportCSV(for: row)
+                    // Section 2: Logged CONTEST_ID table
+                    GroupBox("CONTEST_ID 記録済みログ集計") {
+                        if contests.isEmpty {
+                            HStack(spacing: 10) {
+                                Image(systemName: "flag.checkered")
+                                    .appFont(.title3)
+                                    .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("CONTEST_ID が記録されたログがありません")
+                                        .appFont(.callout, weight: .semibold)
+                                    Text("上の年間コンテスト一覧から「書類作成」を押すと、開催期間の交信を自動抽出できます。")
+                                        .appFont(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .padding(10)
+                        } else {
+                            VStack(spacing: 0) {
+                                Table(contests, selection: $selectedContestID) {
+                                    TableColumn("コンテスト名") { (row: ContestSummaryRow) in
+                                        Text(row.contestId)
+                                            .appFont(.callout, weight: .bold, design: .monospaced)
+                                    }
+                                    .width(min: 140, ideal: 200)
+
+                                    TableColumn("期間") { (row: ContestSummaryRow) in
+                                        Text("\(RadioHelpers.formatDateTime(row.firstQSO, timezone: store.stationProfile.displayTimezone)) 〜 \(RadioHelpers.formatDateTime(row.lastQSO, timezone: store.stationProfile.displayTimezone))")
+                                            .appFont(.caption2, monospacedDigit: true)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .width(min: 190, ideal: 230)
+
+                                    TableColumn("総QSO") { (row: ContestSummaryRow) in
+                                        Text("\(row.totalQSOs)")
+                                            .appFont(.callout, weight: .bold, design: .monospaced)
+                                    }
+                                    .width(66)
+
+                                    TableColumn("ユニーク局") { (row: ContestSummaryRow) in
+                                        Text("\(row.uniqueCalls)")
+                                            .appFont(.callout, design: .monospaced)
+                                    }
+                                    .width(80)
+
+                                    TableColumn("重複") { (row: ContestSummaryRow) in
+                                        Text("\(row.duplicateCount)")
+                                            .appFont(.callout, weight: .bold, design: .monospaced)
+                                            .foregroundStyle(row.duplicateCount > 0 ? .orange : .secondary)
+                                    }
+                                    .width(56)
+
+                                    TableColumn("マルチ (SRX)") { (row: ContestSummaryRow) in
+                                        Text("\(row.multiplierCount)")
+                                            .appFont(.callout, weight: .bold, design: .monospaced)
+                                            .foregroundStyle(.blue)
+                                    }
+                                    .width(84)
+
+                                    TableColumn("バンド内訳") { (row: ContestSummaryRow) in
+                                        Text(row.bandCounts.map { "\($0.label):\($0.count)" }.joined(separator: " "))
+                                            .appFont(.caption2, monospacedDigit: true)
+                                            .lineLimit(1)
+                                    }
+                                    .width(min: 130, ideal: 200)
+                                }
+                                .frame(minHeight: 220)
+
+                                Divider()
+
+                                HStack(spacing: 10) {
+                                    if let cid = selectedContestID,
+                                       let row = contests.first(where: { $0.id == cid }) {
+                                        Text("選択中: \(row.contestId) (\(row.totalQSOs) QSO)")
+                                            .appFont(.caption, weight: .bold)
+                                        Spacer()
+                                        Button("JARL提出書類...") {
+                                            exportLaunchPreset = nil
+                                            exportLaunchContestID = row.contestId
+                                            isPresentingJARLExport = true
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+
+                                        Button("ADIF書出") {
+                                            let idSet = Set(row.qsoIDs)
+                                            let records = store.qsos.filter { idSet.contains($0.id) }.sorted { $0.qsoDateTime < $1.qsoDateTime }
+                                            let safeName = sanitizeFilename(row.contestId)
+                                            _ = store.exportADIFWithSavePanel(records: records, profile: .standardFull, defaultFilename: "contest_\(safeName).adi")
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+
+                                        Button("CSV書出") {
+                                            exportCSV(for: row)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+                                    } else {
+                                        Text("表からコンテストを選択すると、その大会のログを ADIF / CSV / JARL提出書類で書き出せます。")
+                                            .appFont(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    } else {
-                        Text("表からコンテストを選択すると、その大会のログを ADIF / CSV で書き出せます。")
-                            .appFont(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.bar)
+                .padding(14)
             }
         }
+        .sheet(isPresented: $isPresentingJARLExport) {
+            JARLContestExportSheet(
+                store: store,
+                initialContestID: exportLaunchContestID,
+                initialPreset: exportLaunchPreset,
+                initialYear: selectedYear
+            )
+            .appTextScaling(store.uiTextSize)
+        }
+    }
+
+    private func annualContestRow(_ stat: JARLAnnualContestStat) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(stat.preset.displayName)
+                        .appFont(.callout, weight: .bold)
+                    Text(stat.preset.seasonalSummary)
+                        .appFont(.caption2, weight: .semibold)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        .foregroundStyle(Color.accentColor)
+                }
+                HStack(spacing: 8) {
+                    Text(verbatim: "\(stat.year)年: \(stat.formattedPeriod)")
+                        .appFont(.caption2, design: .monospaced)
+                        .foregroundStyle(.secondary)
+                    Text("・ \(stat.preset.bandsSummary)")
+                        .appFont(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Text(stat.preset.exchangeSummary)
+                    .appFont(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                if stat.preset.isNYP {
+                    let target = JARLContestExporter.nypRequiredStations
+                    Text(stat.nypAchieved
+                         ? "✓ 達成 \(stat.validQSOs) / \(target) 局"
+                         : "\(stat.validQSOs) / \(target) 局")
+                        .appFont(.caption, weight: .bold, design: .monospaced)
+                        .foregroundStyle(stat.nypAchieved ? .green : (stat.validQSOs > 0 ? .orange : .secondary))
+                    ProgressView(value: Double(min(stat.validQSOs, target)), total: Double(target))
+                        .frame(width: 110)
+                        .tint(stat.nypAchieved ? .green : .orange)
+                } else {
+                    Text("\(stat.validQSOs) 局")
+                        .appFont(.callout, weight: stat.validQSOs > 0 ? .bold : .regular, design: .monospaced)
+                        .foregroundStyle(stat.validQSOs > 0 ? Color.accentColor : .secondary)
+                    if !stat.bandSummaryText.isEmpty {
+                        Text(stat.bandSummaryText)
+                            .appFont(.caption2, design: .monospaced)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if stat.duplicateCount > 0 {
+                        Text("重複 \(stat.duplicateCount)")
+                            .appFont(.caption2, design: .monospaced)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .frame(width: 128, alignment: .trailing)
+
+            HStack(spacing: 8) {
+                Link("規約", destination: stat.preset.rulesURL)
+                    .appFont(.caption2)
+                Button("書類作成") {
+                    exportLaunchPreset = stat.preset
+                    exportLaunchContestID = nil
+                    isPresentingJARLExport = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            stat.validQSOs > 0 ? Color.accentColor.opacity(0.06) : Color.secondary.opacity(0.04),
+            in: RoundedRectangle(cornerRadius: 7)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(
+                    stat.validQSOs > 0 ? Color.accentColor.opacity(0.28) : Color.secondary.opacity(0.14),
+                    lineWidth: 0.7
+                )
+        )
     }
 
     private func exportCSV(for row: ContestSummaryRow) {

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import QSLnoteCore
+import QSLnoteShared
 
 /// Workaround for CommandLineTools-only macOS 27.2 SDK lacking `libSwiftUIMacros.dylib`:
 /// referencing `SwiftUI.State<Value>` through a typealias uses the underlying property wrapper struct directly.

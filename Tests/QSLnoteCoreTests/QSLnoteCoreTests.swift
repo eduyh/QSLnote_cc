@@ -1222,6 +1222,12 @@ struct QSLnoteCoreTests {
         #expect(gagigu.map(\.char) == ["カ", "゛", "ハ", "゜", "1"])
         #expect(gagigu[3].phrase == "半濁点")
         #expect(gagigu[4].phrase == "数字のひと")
+
+        let tokyo = RadioHelpers.wabunPhoneticSpelling(for: "とうきょう")
+        #expect(tokyo.map(\.char) == ["ト", "ウ", "キ", "ヨ", "ウ"])
+
+        let hokkaido = RadioHelpers.wabunPhoneticSpelling(for: "ほっかいどう２")
+        #expect(hokkaido.map(\.char) == ["ホ", "ツ", "カ", "イ", "ト", "゛", "ウ", "2"])
     }
 
     @Test("Custom band plan persists in SQLite and overrides japanBandInfo and integrity check")
@@ -1879,5 +1885,481 @@ struct QSLnoteCoreTests {
         #expect(UITextSize.extraLarge.scaledSize(9) >= 14.5)
         #expect(UITextSize.large.scaledSize(40) > 40)
         #expect(UITextSize.extraLarge.scaledSize(40) > UITextSize.large.scaledSize(40))
+    }
+
+    @Test("WSJTXUDPParser decodes Heartbeat, Status, QSO Logged (Type 5), Logged ADIF (Type 12), and deduplicates")
+    func wsjtxUDPParserTest() throws {
+        // Backward-compatible StationProfile decoding for wsjtxSettings
+        let legacyJSON = #"{"myCallsign":"JA1TEST"}"#.data(using: .utf8)!
+        let decodedLegacy = try JSONDecoder().decode(StationProfile.self, from: legacyJSON)
+        #expect(decodedLegacy.wsjtxSettings.enabled == false)
+        #expect(decodedLegacy.wsjtxSettings.udpPort == 2237)
+
+        func appendUInt32(_ d: inout Data, _ v: UInt32) {
+            var be = v.bigEndian
+            withUnsafeBytes(of: &be) { d.append(contentsOf: $0) }
+        }
+        func appendInt32(_ d: inout Data, _ v: Int32) {
+            var be = v.bigEndian
+            withUnsafeBytes(of: &be) { d.append(contentsOf: $0) }
+        }
+        func appendUInt64(_ d: inout Data, _ v: UInt64) {
+            var be = v.bigEndian
+            withUnsafeBytes(of: &be) { d.append(contentsOf: $0) }
+        }
+        func appendInt64(_ d: inout Data, _ v: Int64) {
+            var be = v.bigEndian
+            withUnsafeBytes(of: &be) { d.append(contentsOf: $0) }
+        }
+        func appendBool(_ d: inout Data, _ v: Bool) {
+            d.append(v ? 1 : 0)
+        }
+        func appendUTF8(_ d: inout Data, _ s: String) {
+            let bytes = Array(s.utf8)
+            appendUInt32(&d, UInt32(bytes.count))
+            d.append(contentsOf: bytes)
+        }
+        func appendQDateTimeUTC(_ d: inout Data, jd: Int64, ms: UInt32) {
+            appendInt64(&d, jd)
+            appendUInt32(&d, ms)
+            d.append(1) // UTC
+        }
+        func makeHeader(type: UInt32, id: String) -> Data {
+            var d = Data()
+            appendUInt32(&d, WSJTXUDPParser.magicNumber)
+            appendUInt32(&d, 2) // schema
+            appendUInt32(&d, type)
+            appendUTF8(&d, id)
+            return d
+        }
+
+        // Type 0: Heartbeat
+        var hb = makeHeader(type: 0, id: "WSJT-X")
+        appendUInt32(&hb, 3)
+        appendUTF8(&hb, "2.7.0")
+        appendUTF8(&hb, "rc1")
+        if case let .heartbeat(cid, ver) = WSJTXUDPParser.parse(datagram: hb) {
+            #expect(cid == "WSJT-X")
+            #expect(ver == "2.7.0")
+        } else {
+            Issue.record("Expected heartbeat")
+        }
+
+        // Type 1: Status
+        var st = makeHeader(type: 1, id: "WSJT-X")
+        appendUInt64(&st, 7_074_000)
+        appendUTF8(&st, "FT8")
+        appendUTF8(&st, "W6TEST")
+        appendUTF8(&st, "-10")
+        appendUTF8(&st, "FT8")
+        appendBool(&st, true)
+        appendBool(&st, false)
+        appendBool(&st, true)
+        appendUInt32(&st, 1500)
+        appendUInt32(&st, 1500)
+        appendUTF8(&st, "JA1TEST")
+        appendUTF8(&st, "PM95")
+        appendUTF8(&st, "CM87")
+        if case let .status(info) = WSJTXUDPParser.parse(datagram: st) {
+            #expect(abs(info.frequencyMHz - 7.074) < 0.0001)
+            #expect(info.mode == "FT8")
+            #expect(info.dxCall == "W6TEST")
+            #expect(info.decoding == true)
+        } else {
+            Issue.record("Expected status")
+        }
+
+        // Type 5: QSO Logged (FT4 -> MFSK/FT4)
+        let jd20261231: Int64 = 2_461_406 // 2026-12-31 UTC
+        var ql = makeHeader(type: 5, id: "WSJT-X")
+        appendQDateTimeUTC(&ql, jd: jd20261231, ms: 3_660_000) // off 01:01:00
+        appendUTF8(&ql, "W6TEST")
+        appendUTF8(&ql, "CM87")
+        appendUInt64(&ql, 14_081_500)
+        appendUTF8(&ql, "FT4")
+        appendUTF8(&ql, "-5")
+        appendUTF8(&ql, "3")
+        appendUTF8(&ql, "50W")
+        appendUTF8(&ql, "Nice signal")
+        appendUTF8(&ql, "Alex")
+        appendQDateTimeUTC(&ql, jd: jd20261231, ms: 3_600_000) // on 01:00:00
+        appendUTF8(&ql, "JA1TEST")
+        appendUTF8(&ql, "JA1TEST")
+        appendUTF8(&ql, "PM95VQ")
+        appendUTF8(&ql, "")
+        appendUTF8(&ql, "")
+
+        guard case let .qsoLogged(_, rec5) = WSJTXUDPParser.parse(datagram: ql) else {
+            Issue.record("Expected qsoLogged")
+            return
+        }
+        #expect(rec5.callsign == "W6TEST")
+        #expect(rec5.band == "20m")
+        #expect(rec5.mode == "MFSK")
+        #expect(rec5.submode == "FT4")
+        #expect(rec5.rstSent == "-05")
+        #expect(rec5.rstRcvd == "+03")
+        #expect(rec5.txPowerWatts == 50)
+        #expect(rec5.operatorName == "Alex")
+        #expect(rec5.myGridSquare == "PM95VQ")
+
+        // Type 12: Logged ADIF (matching record)
+        let adifStr = "<call:6>W6TEST <gridsquare:4>CM87 <mode:4>MFSK <submode:3>FT4 <band:3>20m <qso_date:8>20261231 <time_on:6>010000 <rst_sent:3>-05 <rst_rcvd:3>+03 <comment:11>Nice signal <eor>"
+        var adifPkt = makeHeader(type: 12, id: "WSJT-X")
+        appendUTF8(&adifPkt, adifStr)
+        guard case let .loggedADIF(_, recs12) = WSJTXUDPParser.parse(datagram: adifPkt) else {
+            Issue.record("Expected loggedADIF")
+            return
+        }
+        #expect(recs12.count == 1)
+        #expect(recs12[0].callsign == "W6TEST")
+
+        // Back-to-back dedup check via QSOImportMerger
+        let plan = QSOImportMerger.analyze(existing: [rec5], incoming: recs12)
+        #expect(plan.newRecords.isEmpty)
+
+        // Plain-text ADIF fallback
+        let rawADIF = adifStr.data(using: .utf8)!
+        if case let .loggedADIF(cid, recs) = WSJTXUDPParser.parse(datagram: rawADIF) {
+            #expect(cid == "UDP-ADIF")
+            #expect(recs.count == 1)
+        } else {
+            Issue.record("Expected plain-text ADIF fallback")
+        }
+    }
+
+    @Test("QSLCardRenderer exports valid PNG data at 150/300 DPI and sanitizes callsign filenames")
+    func qslCardPNGExportTest() {
+        #if os(macOS)
+        let station = StationProfile(myCallsign: "JA1TEST", myGridSquare: "PM95VQ", displayTimezone: .utc)
+        let qsoDate = RadioHelpers.parseADIFDateUTC("20270102", timeStr: "080000")!
+        let qso = QSORecord(callsign: "JA1*AA/1", qsoDateTime: qsoDate, band: "70cm", mode: "FM", rstSent: "59", rstRcvd: "59")
+        let page = QSLCardPrintPage(targetCallsign: "JA1*AA/1", qsos: [qso])
+
+        let png300 = QSLCardRenderer.renderPNGData(
+            template: .jarlStandard,
+            qsos: [qso],
+            station: station,
+            dpi: 300,
+            includeCropMarks: false
+        )
+        let png150 = QSLCardRenderer.renderPNGData(
+            template: .jarlStandard,
+            qsos: [qso],
+            station: station,
+            dpi: 150,
+            includeCropMarks: false
+        )
+        #expect(png300 != nil)
+        #expect(png150 != nil)
+
+        if let data = png300 {
+            let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+            #expect(Array(data.prefix(8)) == signature)
+            let rep = NSBitmapImageRep(data: data)
+            #expect(rep != nil)
+            if let rep {
+                // JARL standard landscape: 140 x 90 mm at 300 DPI ~= 1654 x 1063 px
+                #expect(abs(rep.pixelsWide - 1654) <= 2)
+                #expect(abs(rep.pixelsHigh - 1063) <= 2)
+            }
+        }
+        if let data = png150, let rep = NSBitmapImageRep(data: data) {
+            // 140 x 90 mm at 150 DPI ~= 827 x 531 px
+            #expect(abs(rep.pixelsWide - 827) <= 2)
+            #expect(abs(rep.pixelsHigh - 531) <= 2)
+        }
+
+        let singleName = QSLCardRenderer.pngFilename(for: page, index: nil, timezone: .utc)
+        #expect(singleName == "QSL_JA1_AA-1_20270102.png")
+        #expect(!singleName.contains("/"))
+        #expect(!singleName.contains("*"))
+
+        let batchName = QSLCardRenderer.pngFilename(for: page, index: 3, timezone: .utc)
+        #expect(batchName == "003_QSL_JA1_AA-1_20270102.png")
+        #endif
+    }
+
+    @Test("JARLContestExporter generates R2.1 electronic log, NYP 20-station stats, and valid A4 PDFs")
+    func jarlContestExporterTest() {
+        let interval = JARLContestExporter.nypDateInterval(year: 2027)
+        let cal = { () -> Calendar in
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+            return c
+        }()
+        #expect(cal.component(.month, from: interval.start) == 1)
+        #expect(cal.component(.day, from: interval.start) == 2)
+        #expect(cal.component(.hour, from: interval.start) == 9)
+        #expect(cal.component(.day, from: interval.end) == 7)
+        #expect(cal.component(.hour, from: interval.end) == 21)
+
+        // 20 unique NYP stations + 1 duplicate
+        var nypQSOs: [QSORecord] = []
+        for i in 0..<20 {
+            nypQSOs.append(QSORecord(
+                callsign: "JA1T\(String(format: "%02d", i))",
+                qsoDateTime: interval.start.addingTimeInterval(Double(i * 60)),
+                band: "40m",
+                mode: "SSB",
+                rstSent: "59",
+                rstRcvd: "59",
+                operatorName: "太郎\(i)"
+            ))
+        }
+        nypQSOs.append(QSORecord(
+            callsign: "JA1T00",
+            qsoDateTime: interval.start.addingTimeInterval(3600),
+            band: "70cm",
+            mode: "FM",
+            rstSent: "59",
+            rstRcvd: "59",
+            operatorName: "太郎0"
+        ))
+
+        let nypInfo = JARLContestSubmissionInfo(
+            preset: .nyp,
+            contestName: "QSOパーティ",
+            categoryCode: "30",
+            callsign: "JA1TEST",
+            name: "テスト太郎",
+            sentOperatorNameOrNumber: "テスト",
+            address: "〒100-0001 東京都千代田区1-1",
+            tel: "03-0000-0000",
+            email: "test@example.com",
+            maxPowerWatts: "50",
+            submissionDate: interval.end
+        )
+
+        let nypReport = JARLContestExporter.compile(qsos: nypQSOs, info: nypInfo)
+        #expect(nypReport.totalQSOs == 21)
+        #expect(nypReport.validQSOs == 20)
+        #expect(nypReport.duplicateCount == 1)
+        #expect(nypReport.totalScore == 20)
+        #expect(nypReport.warnings.isEmpty)
+
+        let elog = JARLContestExporter.generateElectronicLog(report: nypReport, info: nypInfo)
+        #expect(elog.contains("<SUMMARYSHEET VERSION=R2.1>"))
+        #expect(elog.contains("<CONTESTNAME>QSOパーティ</CONTESTNAME>"))
+        #expect(elog.contains("<CATEGORYCODE>30</CATEGORYCODE>"))
+        #expect(elog.contains("<TOTALSCORE>20</TOTALSCORE>"))
+        #expect(elog.contains("<OATH>"))
+        #expect(elog.contains("</SUMMARYSHEET>"))
+        #expect(elog.contains("<LOGSHEET TYPE=\"QSLnote\">"))
+        #expect(elog.contains("</LOGSHEET>"))
+        #expect(elog.contains("2027-01-02"))
+
+        // General contest scoring & band mapping (ALL JA)
+        let jaQSOs = [
+            QSORecord(callsign: "JA1AAA", qsoDateTime: interval.start, band: "40m", mode: "CW", rstSent: "599", rstRcvd: "599", stxString: "10M", srxString: "10L"),
+            QSORecord(callsign: "JA2BBB", qsoDateTime: interval.start.addingTimeInterval(60), band: "70cm", mode: "FM", rstSent: "59", rstRcvd: "59", stxString: "10M", srxString: "20M")
+        ]
+        var jaInfo = nypInfo
+        jaInfo.preset = .allJA
+        jaInfo.contestName = "ALL JAコンテスト"
+        jaInfo.categoryCode = "XMA"
+        #expect(nypInfo.resolvedCategoryName == "アマチュア局")
+        #expect(JARLContestPreset.allJA.resolvedCategoryName(for: "XMA") == "電信電話オールバンド")
+
+        let jaReport = JARLContestExporter.compile(qsos: jaQSOs, info: jaInfo)
+        #expect(jaReport.rows[0].bandLabel == "7")
+        #expect(jaReport.rows[0].multiplier == "10")
+        #expect(jaReport.rows[1].bandLabel == "430")
+        #expect(jaReport.totalPoints == 2)
+        #expect(jaReport.totalMultipliers == 2)
+        #expect(jaReport.totalScore == 4)
+
+        #if os(macOS)
+        #expect(JARLContestDocumentRenderer.rowsPerLogPage == 50)
+        // 21 rows -> 1 log page (combined = 2 pages)
+        #expect(JARLContestDocumentRenderer.pageCount(report: nypReport, kind: .summaryOnly) == 1)
+        #expect(JARLContestDocumentRenderer.pageCount(report: nypReport, kind: .logSheetOnly) == 1)
+        #expect(JARLContestDocumentRenderer.pageCount(report: nypReport, kind: .combined) == 2)
+
+        // 55 rows -> 2 log pages; combined -> 1 + 2 = 3 pages
+        var manyQSOs = nypQSOs
+        for i in 0..<34 {
+            manyQSOs.append(QSORecord(
+                callsign: "JA2M\(String(format: "%02d", i))",
+                qsoDateTime: interval.start.addingTimeInterval(Double(7200 + i * 60)),
+                band: "2m",
+                mode: "FM",
+                operatorName: "花子\(i)"
+            ))
+        }
+        let manyReport = JARLContestExporter.compile(qsos: manyQSOs, info: nypInfo)
+        #expect(JARLContestDocumentRenderer.pageCount(report: manyReport, kind: .summaryOnly) == 1)
+        #expect(JARLContestDocumentRenderer.pageCount(report: manyReport, kind: .logSheetOnly) == 2)
+        #expect(JARLContestDocumentRenderer.pageCount(report: manyReport, kind: .combined) == 3)
+
+        let pdfData = JARLContestDocumentRenderer.renderPDFData(report: manyReport, info: nypInfo, kind: .combined)
+        #expect(pdfData.count > 1000)
+        #expect(String(data: pdfData.prefix(5), encoding: .ascii) == "%PDF-")
+
+        // Field Day / ALL JA summary & log sheet render cleanly with extended official fields
+        var fdInfo = jaInfo
+        fdInfo.preset = .fieldDay
+        fdInfo.contestName = "第69回 フィールドデーコンテスト"
+        fdInfo.categoryCode = "XMA"
+        fdInfo.licenseClass = "第3級アマチュア無線技士"
+        fdInfo.powerMeasurementKind = .measured
+        fdInfo.fdCoefficient = "2"
+        fdInfo.powerSupply = "ポータブル電源 (LiFePO4 1024Wh)"
+        fdInfo.opPlace = "神奈川県足柄上郡山北町 (JCG 11002)"
+        fdInfo.regClubNumber = "10-1-123"
+        fdInfo.regClubName = "テスト無線クラブ"
+        fdInfo.equipment = "IC-705 (10W) / 7MHz V型ダイポール, 430MHz 5エレ八木"
+        fdInfo.comments = "コンディション良好で楽しく運用できました。マルチオペ試験運用。"
+        fdInfo.multiOpList = "JA1OP1, JA1OP2"
+        fdInfo.useUTC = true
+        let fdReport = JARLContestExporter.compile(qsos: jaQSOs, info: fdInfo)
+        let fdPDF = JARLContestDocumentRenderer.renderPDFData(report: fdReport, info: fdInfo, kind: .combined)
+        #expect(fdPDF.count > 1000)
+        #expect(String(data: fdPDF.prefix(5), encoding: .ascii) == "%PDF-")
+        #endif
+    }
+
+    @Test("JARLContestNumberCatalog parses shicho-list.txt, computes power letters H/M/L/P, infers area codes, and builds portable/contest numbers")
+    func jarlContestNumberCatalogTest() {
+        defer { JARLContestNumberCatalog.installDownloadedDataset(nil) }
+
+        let builtIn = JARLContestNumberCatalog.builtInDataset
+        // 14 Hokkaido + 46 prefectures (02..47) + Ogasawara (48) = 61 entries
+        #expect(builtIn.entries.count == 61)
+        #expect(builtIn.notes.count == 3)
+        #expect(builtIn.entries.contains { $0.code == "01" } == false)
+        #expect(builtIn.entries.contains { $0.code == "10" && $0.nameKanji == "東京都" })
+        #expect(builtIn.entries.contains { $0.code == "48" && $0.nameKanji == "小笠原" })
+        #expect(builtIn.entries.contains { $0.code == "106" && $0.nameKanji == "石狩" })
+
+        // Power code rules (ALL JA / ACAG max100W vs 6m&Down vs Field Day max50W)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 5, band: "40m") == .p)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 5.1, band: "40m") == .l)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 10, band: "40m") == .l)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 10.1, band: "40m") == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 20, band: "40m") == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 100, band: "40m") == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 101, band: "40m") == .h)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 20, band: "2m") == .l)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 20, band: "70cm") == .l)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 20.1, band: "2m") == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 50, band: "70cm") == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 100, band: "70cm") == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 100.1, band: "70cm") == .h)
+        // 6m AND DOWN scheme (20W boundary across all bands)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 20, band: "23cm", scheme: .max100W_vhf20W) == .l)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 100, band: "23cm", scheme: .max100W_vhf20W) == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 101, band: "23cm", scheme: .max100W_vhf20W) == .h)
+        // Field Day scheme (max 50W, no H)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 50, band: "40m", scheme: .fieldDayMax50W) == .m)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 10, band: "40m", scheme: .fieldDayMax50W) == .l)
+        #expect(JARLContestNumberCatalog.powerCode(watts: 20, band: "2m", scheme: .fieldDayMax50W) == .l)
+        #expect(JARLContestNumberCatalog.extractJCCJCGDigits("JCC 100116") == "100116")
+
+        // Official example: 59 + Tokyo 10 + 10W phone -> 5910L
+        #expect(JARLContestNumberCatalog.buildContestNumber(rst: "59", areaCode: "10", watts: 10, band: "40m") == "5910L")
+        #expect(JARLContestNumberCatalog.buildContestNumber(rst: "59", areaCode: "10", watts: 20, band: "2m") == "5910L")
+        #expect(JARLContestNumberCatalog.buildContestNumber(rst: "59", areaCode: "10", watts: 20, band: "40m") == "5910M")
+
+        // Area inference
+        #expect(JARLContestNumberCatalog.inferAreaCode(fromJCCJCG: "JCC 1001", qth: "東京都千代田区") == "10")
+        #expect(JARLContestNumberCatalog.inferAreaCode(fromJCCJCG: "JCC 0101", qth: "北海道札幌市中央区") == "106")
+        #expect(JARLContestNumberCatalog.inferAreaCode(fromJCCJCG: "JCG 10003", qth: "東京都小笠原村") == "48")
+        #expect(JARLContestNumberCatalog.inferAreaCode(fromJCCJCG: "JCC 1101", qth: "神奈川県横浜市") == "11")
+
+        // Portable example (Note 2)
+        let ex0 = JARLContestNumberCatalog.portableExample(baseCallsign: "JA1RL/1", areaCode: "08")
+        #expect(ex0.callArea == 0)
+        #expect(ex0.cwDisplay == "JA1RL/φ")
+        #expect(ex0.phoneDisplay == "JA1RLポータブルφ")
+
+        // Search aliases
+        #expect(JARLContestNumberCatalog.search(query: "札幌").contains { $0.code == "106" })
+        #expect(JARLContestNumberCatalog.search(query: "Ogasawara").contains { $0.code == "48" })
+
+        // Parse custom CRLF text & runtime override
+        let customText = "北海道(01)\r\n  106 Ishikari 石狩\r\n東京都（10）\r\n※テスト注記\r\n"
+        let parsed = JARLContestNumberCatalog.parseShichoList(customText, updatedAt: Date())
+        #expect(parsed.entries.count == 2)
+        #expect(parsed.notes == ["※テスト注記"])
+        JARLContestNumberCatalog.installDownloadedDataset(parsed)
+        #expect(JARLContestNumberCatalog.isUsingDownloadedDataset == true)
+        #expect(JARLContestNumberCatalog.currentEntries.count == 2)
+        JARLContestNumberCatalog.installDownloadedDataset(nil)
+        #expect(JARLContestNumberCatalog.isUsingDownloadedDataset == false)
+        #expect(JARLContestNumberCatalog.currentEntries.count == 61)
+    }
+
+    @Test("JARLContestExporter computes official 2026/2027 JARL and IARU contest schedules and decodes legacy allAsianDX")
+    func jarlContestSchedulesAndLegacyDecodeTest() throws {
+        var jstCal = Calendar(identifier: .gregorian)
+        jstCal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+
+        func check(_ preset: JARLContestPreset, year: Int, cal: Calendar, sm: Int, sd: Int, sh: Int, em: Int, ed: Int, eh: Int) {
+            let interval = JARLContestExporter.contestDateInterval(for: preset, year: year)
+            #expect(interval != nil)
+            guard let interval else { return }
+            #expect(cal.component(.month, from: interval.start) == sm)
+            #expect(cal.component(.day, from: interval.start) == sd)
+            #expect(cal.component(.hour, from: interval.start) == sh)
+            #expect(cal.component(.month, from: interval.end) == em)
+            #expect(cal.component(.day, from: interval.end) == ed)
+            #expect(cal.component(.hour, from: interval.end) == eh)
+        }
+
+        // Exact dates from https://www.jarl.org/Japanese/1_Tanoshimo/1-1_Contest/index.html
+        check(.allJA, year: 2026, cal: jstCal, sm: 4, sd: 25, sh: 21, em: 4, ed: 26, eh: 21)
+        check(.allAsianDXCW, year: 2026, cal: utcCal, sm: 6, sd: 20, sh: 0, em: 6, ed: 21, eh: 23)
+        check(.sixMeterAndDown, year: 2026, cal: jstCal, sm: 7, sd: 4, sh: 21, em: 7, ed: 5, eh: 15)
+        check(.fieldDay, year: 2026, cal: jstCal, sm: 8, sd: 1, sh: 21, em: 8, ed: 2, eh: 15)
+        check(.allAsianDXPhone, year: 2026, cal: utcCal, sm: 9, sd: 5, sh: 0, em: 9, ed: 6, eh: 23)
+        check(.acag, year: 2026, cal: jstCal, sm: 10, sd: 10, sh: 21, em: 10, ed: 11, eh: 21)
+        check(.worldWideRTTY, year: 2026, cal: utcCal, sm: 10, sd: 17, sh: 0, em: 10, ed: 18, eh: 23)
+        check(.nyp, year: 2027, cal: jstCal, sm: 1, sd: 2, sh: 9, em: 1, ed: 7, eh: 21)
+        check(.iaruHF, year: 2027, cal: utcCal, sm: 7, sd: 10, sh: 12, em: 7, ed: 11, eh: 12)
+        #expect(JARLContestExporter.contestDateInterval(for: .custom, year: 2027) == nil)
+
+        // Legacy preset rawValue decoding
+        let legacyDecoded = try JSONDecoder().decode(JARLContestPreset.self, from: Data(#""allAsianDX""#.utf8))
+        #expect(legacyDecoded == .allAsianDXCW)
+
+        // Timeless seasonal labels present on every preset
+        for preset in JARLContestPreset.allCases {
+            #expect(!preset.seasonalSummary.isEmpty)
+        }
+
+        // Dynamic future-year calculation (2028) still works cleanly
+        #expect(JARLContestExporter.contestDateInterval(for: .allJA, year: 2028) != nil)
+        #expect(JARLContestExporter.contestDateInterval(for: .acag, year: 2028) != nil)
+
+        // annualContestSummaries groups QSOs into the 9 registered contests
+        let nyp2027 = JARLContestExporter.contestDateInterval(for: .nyp, year: 2027)!
+        let allJA2027 = JARLContestExporter.contestDateInterval(for: .allJA, year: 2027)!
+        var sampleQSOs: [QSORecord] = []
+        for i in 0..<20 {
+            sampleQSOs.append(QSORecord(
+                callsign: "JA1S\(String(format: "%02d", i))",
+                qsoDateTime: nyp2027.start.addingTimeInterval(Double(i * 60)),
+                band: "40m",
+                mode: "SSB"
+            ))
+        }
+        sampleQSOs.append(QSORecord(
+            callsign: "JA2TEST",
+            qsoDateTime: allJA2027.start.addingTimeInterval(120),
+            band: "15m",
+            mode: "CW"
+        ))
+        let summaries = JARLContestExporter.annualContestSummaries(qsos: sampleQSOs, year: 2027)
+        #expect(summaries.count == 9)
+        let nypStat = try #require(summaries.first { $0.preset == .nyp })
+        #expect(nypStat.validQSOs == 20)
+        #expect(nypStat.nypAchieved == true)
+        #expect(nypStat.bandSummaryText == "7:20")
+        let allJAStat = try #require(summaries.first { $0.preset == .allJA })
+        #expect(allJAStat.validQSOs == 1)
+        #expect(allJAStat.bandSummaryText == "21:1")
     }
 }

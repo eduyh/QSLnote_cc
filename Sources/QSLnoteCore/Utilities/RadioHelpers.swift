@@ -903,7 +903,7 @@ public enum RadioHelpers {
         ("/QRP", "小電力運用（一般に5W以下）")
     ]
 
-    /// Converts hiragana/katakana (decomposing dakuten/handakuten) and digits into Wabun phonetic phrases.
+    /// Converts hiragana/katakana (decomposing dakuten/handakuten, normalizing small kana) and digits into Wabun phonetic phrases.
     public static func wabunPhoneticSpelling(for raw: String) -> [(char: String, phrase: String)] {
         let lookup = Dictionary(uniqueKeysWithValues: wabunPhoneticTable.map { ($0.char, $0.phrase) })
         let katakana = raw.applyingTransform(.hiraganaToKatakana, reverse: false) ?? raw
@@ -913,11 +913,22 @@ public enum RadioHelpers {
         for scalar in decomposed.unicodeScalars {
             let mapped: String
             switch scalar.value {
-            case 0x3099: mapped = "゛" // combining dakuten
-            case 0x309A: mapped = "゜" // combining handakuten
-            case 0x309B: mapped = "゛" // standalone dakuten
-            case 0x309C: mapped = "゜" // standalone handakuten
-            default: mapped = String(scalar)
+            case 0x3099, 0x309B: mapped = "゛" // combining / standalone dakuten
+            case 0x309A, 0x309C: mapped = "゜" // combining / standalone handakuten
+            case 0x30A1: mapped = "ア" // ァ
+            case 0x30A3: mapped = "イ" // ィ
+            case 0x30A5: mapped = "ウ" // ゥ
+            case 0x30A7: mapped = "エ" // ェ
+            case 0x30A9: mapped = "オ" // ォ
+            case 0x30C3: mapped = "ツ" // ッ
+            case 0x30E3: mapped = "ヤ" // ャ
+            case 0x30E5: mapped = "ユ" // ュ
+            case 0x30E7: mapped = "ヨ" // ョ
+            case 0x30EE: mapped = "ワ" // ヮ
+            case 0xFF10...0xFF19: // full-width digits ０..９
+                mapped = String(scalar.value - 0xFF10)
+            default:
+                mapped = String(scalar)
             }
             if let phrase = lookup[mapped] {
                 result.append((mapped, phrase))

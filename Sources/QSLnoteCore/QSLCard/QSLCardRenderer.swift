@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import CoreGraphics
 import CoreText
@@ -352,7 +353,8 @@ public enum QSLCardRenderer {
         station: StationProfile,
         dpi: CGFloat = 150,
         backgroundImage: CGImage? = nil,
-        selectedElementID: UUID? = nil
+        selectedElementID: UUID? = nil,
+        includeCropMarks: Bool? = nil
     ) -> CGImage? {
         let dims = template.pageDimensionsMm
         let pxPerMm = dpi / 25.4
@@ -391,11 +393,69 @@ public enum QSLCardRenderer {
             template: template,
             qsos: qsos,
             station: station,
-            includeCropMarks: template.showCropMarks,
+            includeCropMarks: includeCropMarks ?? template.showCropMarks,
             backgroundImage: backgroundImage,
             selectedElementID: selectedElementID
         )
         return ctx.makeImage()
+    }
+
+    public static func renderPNGData(
+        template: QSLCardTemplate,
+        qsos: [QSORecord],
+        station: StationProfile,
+        dpi: CGFloat = 300,
+        backgroundImage: CGImage? = nil,
+        includeCropMarks: Bool = false
+    ) -> Data? {
+        guard let cgImage = renderPreviewImage(
+            template: template,
+            qsos: qsos,
+            station: station,
+            dpi: dpi,
+            backgroundImage: backgroundImage,
+            selectedElementID: nil,
+            includeCropMarks: includeCropMarks
+        ) else {
+            return nil
+        }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    public static func pngFilename(
+        for page: QSLCardPrintPage,
+        index: Int? = nil,
+        timezone: DisplayTimezone = .jst
+    ) -> String {
+        let unsafeChars = CharacterSet(charactersIn: ":/\\*?\"<>| \t\r\n")
+        let replaced = page.targetCallsign
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+            .replacingOccurrences(of: "/", with: "-")
+        let safeCall = replaced
+            .unicodeScalars
+            .map { unsafeChars.contains($0) ? "_" : String($0) }
+            .joined()
+        let callPart = safeCall.isEmpty ? "CARD" : safeCall
+
+        let datePart: String
+        if let qsoDate = page.qsos.first?.qsoDateTime {
+            if timezone == .utc {
+                datePart = RadioHelpers.formatADIFDateUTC(qsoDate)
+            } else {
+                datePart = RadioHelpers.formatDateOnly(qsoDate, timezone: timezone)
+                    .replacingOccurrences(of: "-", with: "")
+                    .replacingOccurrences(of: "/", with: "")
+            }
+        } else {
+            datePart = RadioHelpers.formatADIFDateUTC(Date())
+        }
+
+        if let index {
+            return String(format: "%03d_QSL_%@_%@.png", index, callPart, datePart)
+        }
+        return "QSL_\(callPart)_\(datePart).png"
     }
 
     public static func loadBackgroundImage(filename: String?) -> CGImage? {
@@ -1042,3 +1102,4 @@ public enum QSLCardRenderer {
         return NSColor(srgbRed: r, green: g, blue: b, alpha: max(0, min(1, alpha)))
     }
 }
+#endif

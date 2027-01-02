@@ -134,4 +134,88 @@ public enum QSLCardPrintService {
             return nil
         }
     }
+
+    public static func exportSinglePNG(
+        page: QSLCardPrintPage,
+        template: QSLCardTemplate,
+        station: StationProfile,
+        dpi: CGFloat = 300
+    ) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = QSLCardRenderer.pngFilename(
+            for: page,
+            index: nil,
+            timezone: station.displayTimezone
+        )
+        panel.allowedContentTypes = [.png]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return nil
+        }
+
+        let bgImg = QSLCardRenderer.loadBackgroundImage(filename: template.backgroundImageFilename)
+        guard let pngData = QSLCardRenderer.renderPNGData(
+            template: template,
+            qsos: page.qsos,
+            station: station,
+            dpi: dpi,
+            backgroundImage: bgImg,
+            includeCropMarks: false
+        ) else {
+            return nil
+        }
+
+        do {
+            try pngData.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    public static func exportBatchPNGs(
+        pages: [QSLCardPrintPage],
+        template: QSLCardTemplate,
+        station: StationProfile,
+        dpi: CGFloat = 300
+    ) -> (directory: URL, count: Int)? {
+        guard !pages.isEmpty else { return nil }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "PNGを書き出す"
+        panel.message = "キュー内のQSLカード (\(pages.count)枚) をPNG画像として保存するフォルダを選択してください"
+        guard panel.runModal() == .OK, let dirURL = panel.url else {
+            return nil
+        }
+
+        let bgImg = QSLCardRenderer.loadBackgroundImage(filename: template.backgroundImageFilename)
+        var writtenCount = 0
+        for (idx, page) in pages.enumerated() {
+            guard let pngData = QSLCardRenderer.renderPNGData(
+                template: template,
+                qsos: page.qsos,
+                station: station,
+                dpi: dpi,
+                backgroundImage: bgImg,
+                includeCropMarks: false
+            ) else {
+                continue
+            }
+            let filename = QSLCardRenderer.pngFilename(
+                for: page,
+                index: idx + 1,
+                timezone: station.displayTimezone
+            )
+            let fileURL = dirURL.appendingPathComponent(filename)
+            do {
+                try pngData.write(to: fileURL, options: .atomic)
+                writtenCount += 1
+            } catch {
+                continue
+            }
+        }
+        return writtenCount > 0 ? (dirURL, writtenCount) : nil
+    }
 }

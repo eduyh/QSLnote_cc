@@ -12,12 +12,21 @@ public final class JARLJCCUpdateService {
     public var statusMessage: String?
     public var errorMessage: String?
 
+    public private(set) var isUpdatingShicho: Bool = false
+    public private(set) var shichoUpdatedAt: Date?
+    public private(set) var isUsingDownloadedShicho: Bool = false
+    public private(set) var shichoDatasetVersion: Int = 0
+    public var shichoStatusMessage: String?
+    public var shichoErrorMessage: String?
+
     private var didLoadCache = false
 
     private nonisolated static let jccURL = URL(string: "https://www.jarl.org/Japanese/A_Shiryo/A-2_jcc-jcg/jcc-list.txt")!
     private nonisolated static let kuURL = URL(string: "https://www.jarl.org/Japanese/A_Shiryo/A-2_jcc-jcg/ku-list.txt")!
     private nonisolated static let jcgURL = URL(string: "https://www.jarl.org/Japanese/A_Shiryo/A-2_jcc-jcg/jcg-list.txt")!
+    private nonisolated static let shichoURL = JARLContestNumberCatalog.officialListURL
     private nonisolated static let cacheFilename = "jarl_jcc_jcg_dataset.json"
+    private nonisolated static let shichoCacheFilename = "jarl_shicho_dataset.json"
 
     enum UpdateError: LocalizedError {
         case badHTTPStatus(String, Int)
@@ -43,17 +52,26 @@ public final class JARLJCCUpdateService {
         didLoadCache = true
 
         let url = AppStoragePaths.awardCacheDirectory.appendingPathComponent(Self.cacheFilename)
-        guard FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
-              let dataset = try? JSONDecoder().decode(JCCJCGDataset.self, from: data),
-              dataset.jccByPrefAndCity.count >= 500 else {
-            return
+        if FileManager.default.fileExists(atPath: url.path),
+           let data = try? Data(contentsOf: url),
+           let dataset = try? JSONDecoder().decode(JCCJCGDataset.self, from: data),
+           dataset.jccByPrefAndCity.count >= 500 {
+            JCCJCGResolver.installDownloadedDataset(dataset)
+            isUsingDownloaded = true
+            updatedAt = dataset.updatedAt
+            datasetVersion += 1
         }
 
-        JCCJCGResolver.installDownloadedDataset(dataset)
-        isUsingDownloaded = true
-        updatedAt = dataset.updatedAt
-        datasetVersion += 1
+        let shichoURL = AppStoragePaths.awardCacheDirectory.appendingPathComponent(Self.shichoCacheFilename)
+        if FileManager.default.fileExists(atPath: shichoURL.path),
+           let data = try? Data(contentsOf: shichoURL),
+           let dataset = try? JSONDecoder().decode(JARLContestAreaDataset.self, from: data),
+           dataset.entries.count >= 50 {
+            JARLContestNumberCatalog.installDownloadedDataset(dataset)
+            isUsingDownloadedShicho = true
+            shichoUpdatedAt = dataset.updatedAt
+            shichoDatasetVersion += 1
+        }
     }
 
     public func refreshFromJARL() async {
@@ -72,9 +90,49 @@ public final class JARLJCCUpdateService {
             datasetVersion += 1
             let counts = JCCJCGResolver.builtInCounts
             statusMessage = "JARL公式リストを更新しました（市/特別区 \(counts.cities) ・ 政令区 \(counts.wards) ・ 郡 \(counts.guns) ・ 町村 \(counts.towns)）。"
+            // Best-effort refresh of shicho-list.txt alongside JCC/JCG
+            if let shichoDataset = try? await Self.fetchAndPersistShichoDataset(cacheDir: cacheDir) {
+                JARLContestNumberCatalog.installDownloadedDataset(shichoDataset)
+                isUsingDownloadedShicho = true
+                shichoUpdatedAt = shichoDataset.updatedAt
+                shichoDatasetVersion += 1
+                shichoStatusMessage = "JARL公式 shicho-list.txt を更新しました（\(shichoDataset.entries.count) 地域）。"
+                shichoErrorMessage = nil
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    public func refreshShichoFromJARL() async {
+        guard !isUpdatingShicho else { return }
+        isUpdatingShicho = true
+        shichoStatusMessage = nil
+        shichoErrorMessage = nil
+        defer { isUpdatingShicho = false }
+
+        let cacheDir = AppStoragePaths.awardCacheDirectory
+        do {
+            let dataset = try await Self.fetchAndPersistShichoDataset(cacheDir: cacheDir)
+            JARLContestNumberCatalog.installDownloadedDataset(dataset)
+            isUsingDownloadedShicho = true
+            shichoUpdatedAt = dataset.updatedAt
+            shichoDatasetVersion += 1
+            shichoStatusMessage = "JARL公式 shicho-list.txt を更新しました（\(dataset.entries.count) 地域）。"
+        } catch {
+            shichoErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func resetShichoToBuiltIn() {
+        let url = AppStoragePaths.awardCacheDirectory.appendingPathComponent(Self.shichoCacheFilename)
+        try? FileManager.default.removeItem(at: url)
+        JARLContestNumberCatalog.installDownloadedDataset(nil)
+        isUsingDownloadedShicho = false
+        shichoUpdatedAt = nil
+        shichoDatasetVersion += 1
+        shichoStatusMessage = "内蔵のコンテスト地域データに戻しました。"
+        shichoErrorMessage = nil
     }
 
     public func resetToBuiltIn() {
@@ -111,6 +169,18 @@ public final class JARLJCCUpdateService {
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(dataset)
         try data.write(to: cacheDir.appendingPathComponent(cacheFilename), options: .atomic)
+        return dataset
+    }
+
+    private nonisolated static func fetchAndPersistShichoDataset(cacheDir: URL) async throws -> JARLContestAreaDataset {
+        let text = try await fetchText(from: shichoURL, label: "shicho-list.txt")
+        let dataset = JARLContestNumberCatalog.parseShichoList(text, updatedAt: Date())
+        guard dataset.entries.count >= 50 else {
+            throw UpdateError.invalidDataset("shicho-list.txt 地域数=\(dataset.entries.count)")
+        }
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(dataset)
+        try data.write(to: cacheDir.appendingPathComponent(shichoCacheFilename), options: .atomic)
         return dataset
     }
 

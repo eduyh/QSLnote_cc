@@ -97,10 +97,19 @@ public extension View {
     }
 
     func appTextScaling(_ textSize: UITextSize) -> some View {
+        #if os(macOS)
         self
             .environment(\.uiTextSize, textSize)
             .font(.system(size: textSize.scaledSize(13, respectFloor: false)))
             .controlSize(textSize == .extraLarge ? .large : .regular)
             .environment(\.defaultMinListRowHeight, (24 * textSize.scaleFactor).rounded())
+        #else
+        self
+            .environment(\.uiTextSize, textSize)
+            .font(.system(size: textSize.scaledSize(15, respectFloor: false)))
+            .dynamicTypeSize(
+                textSize == .standard ? .large : (textSize == .large ? .xLarge : .xxxLarge)
+            )
+        #endif
     }
 }

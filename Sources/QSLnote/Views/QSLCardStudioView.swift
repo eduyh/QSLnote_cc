@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import QSLnoteCore
+import QSLnoteShared
 
 public struct QSLCardStudioView: View {
     @Bindable var store: LogbookStore
@@ -80,6 +81,32 @@ public struct QSLCardStudioView: View {
         }
         .onChange(of: store.printSortOrder) { _, _ in
             store.activeQSLPreviewQSO = activePage?.qsos.first
+        }
+    }
+
+    private func exportCurrentCardPNG(dpi: CGFloat) {
+        guard let tpl = draftTemplate, let page = activePage else { return }
+        commitDraft()
+        if let url = QSLCardPrintService.exportSinglePNG(
+            page: page,
+            template: tpl,
+            station: store.stationProfile,
+            dpi: dpi
+        ) {
+            store.showStatus("PNGを書き出しました: \(url.lastPathComponent)")
+        }
+    }
+
+    private func exportAllCardsPNG(dpi: CGFloat) {
+        guard let tpl = draftTemplate, !printPages.isEmpty else { return }
+        commitDraft()
+        if let result = QSLCardPrintService.exportBatchPNGs(
+            pages: printPages,
+            template: tpl,
+            station: store.stationProfile,
+            dpi: dpi
+        ) {
+            store.showStatus("PNGを \(result.count) 枚書き出しました: \(result.directory.lastPathComponent)")
         }
     }
 
@@ -540,6 +567,25 @@ public struct QSLCardStudioView: View {
                 Label("PDF書出", systemImage: "doc.richtext")
             }
             .disabled(printPages.isEmpty || draftTemplate == nil)
+
+            Menu {
+                Button("表示中の1枚をPNG書出 (300 DPI・高画質)...") {
+                    exportCurrentCardPNG(dpi: 300)
+                }
+                Button("表示中の1枚をPNG書出 (150 DPI・軽量)...") {
+                    exportCurrentCardPNG(dpi: 150)
+                }
+                Divider()
+                Button("キュー全 \(printPages.count) 枚をフォルダへ一括書出 (300 DPI)...") {
+                    exportAllCardsPNG(dpi: 300)
+                }
+                Button("キュー全 \(printPages.count) 枚をフォルダへ一括書出 (150 DPI・軽量)...") {
+                    exportAllCardsPNG(dpi: 150)
+                }
+            } label: {
+                Label("PNG書出", systemImage: "photo")
+            }
+            .disabled(activePage == nil || draftTemplate == nil)
 
             Button {
                 guard let tpl = draftTemplate else { return }

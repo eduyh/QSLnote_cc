@@ -1,5 +1,6 @@
 import SwiftUI
 import QSLnoteCore
+import QSLnoteShared
 
 public struct StationPresetEditorSheet: View {
     @Environment(\.dismiss) private var dismiss

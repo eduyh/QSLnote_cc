@@ -1,5 +1,6 @@
 import SwiftUI
 import QSLnoteCore
+import QSLnoteShared
 
 /// Compact 3-state badge button for QSL outgoing status: `—` (none) → `予` (queued) → `送` (sent).
 public struct QSLStatusBadgeButton: View {
